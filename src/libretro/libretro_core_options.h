@@ -898,6 +898,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 		"1.5"
 	},
 	{
+		"cemu_amiibo_owner",
+		"Owner for amiibo Without One",
+		NULL,
+		"An amiibo dump that was never set up has no owner. Reported as owned by the account's Mii it works in games that build the player from the owner (Animal Crossing amiibo Festival stopped on its welcome screen without one). Off reports it with an empty owner, as standalone Cemu does. Nothing is written to the amiibo.",
+		NULL,
+		"amiibo",
+		{
+			{ "account", "Account's Mii" },
+			{ "disabled", "None (as standalone)" },
+			{ NULL, NULL },
+		},
+		"account"
+	},
+	{
 		"cemu_amiibo_tap_button",
 		"Tap Amiibo Button",
 		NULL,

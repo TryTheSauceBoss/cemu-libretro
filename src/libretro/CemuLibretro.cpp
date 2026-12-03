@@ -3239,6 +3239,9 @@ static void libretro_apply_amiibo_options()
 
 	s_amiibo_button = libretro_parse_amiibo_button(libretro_get_option_value("cemu_amiibo_tap_button"));
 
+	if (const char* v = libretro_get_option_value("cemu_amiibo_owner"))
+		nnNfp_setOwnerFallback(strcmp(v, "disabled") != 0);
+
 	if (const char* v = libretro_get_option_value("cemu_amiibo_hold_time"); v && *v)
 	{
 		const double seconds = std::clamp(atof(v), 0.5, 60.0);

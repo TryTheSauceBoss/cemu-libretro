@@ -4,6 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## Unreleased
 
+- Amiibo that were never given an owner are reported to the game as owned by the account's Mii (new option Owner for amiibo Without One, on by default; off reports an empty owner as standalone Cemu does). Animal Crossing amiibo Festival stopped on its welcome screen with the empty owner. Nothing is written to the amiibo file.
 - Amiibo: new category Amiibo with Amiibo Location, Amiibo Folder, Amiibo Letter, Amiibo, Refresh Amiibo List, Tap Amiibo and Tap Amiibo Button. Amiibo are `.bin` dumps, read from `system/Cemu/amiibo/`, from a folder named `amiibo` on internal storage or an SD card (at the top or one folder down), from one next to the loaded game, or from folders listed in `system/Cemu/amiibo_paths.txt`. A folder with more amiibo than RetroArch can list at once is split by first letter, so there is no limit on how many. Picking one while a game runs taps it on the GamePad's NFC reader, the same as standalone Cemu's "Scan NFC tag from file", and the game's data is written back into the file.
 - Amiibo can be picked with RetroArch's file browser: Quick Menu > Disc Control > Load New Disc, then any `.bin`; it is tapped, and the amiibo options are left as they are. Amiibo Folder lists only folders that hold amiibo.
 - Log System API also logs the amiibo reader (nn_nfp, nfc): each call a title makes to it, for finding where a game waits on an amiibo.

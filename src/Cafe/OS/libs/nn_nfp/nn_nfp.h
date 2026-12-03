@@ -14,6 +14,10 @@ void nnNfp_update();
 bool nnNfp_isInitialized();
 // How long a tag touched from a file stays on the reader; 1500 ms by default.
 void nnNfp_setTouchDuration(uint32 milliseconds);
+// Whether an amiibo that was never given an owner is reported with the
+// current account's Mii as owner (true) or with an empty owner (false, as
+// standalone Cemu does).
+void nnNfp_setOwnerFallback(bool enabled);
 bool nnNfp_touchNfcTagFromFile(const fs::path& filePath, uint32* nfcError);
 
 #define NFP_STATE_NONE			(0)
