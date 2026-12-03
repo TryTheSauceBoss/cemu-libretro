@@ -1040,8 +1040,8 @@ enum class LibretroLayoutButton
 };
 static LibretroLayoutButton s_next_layout_button = LibretroLayoutButton::None;
 static bool s_next_layout_button_held = false;
-// Set for every frame a layout combination (or the amiibo shortcut) is held,
-// not only the frame the layout changes in. Every button in those combinations means something to a
+// Set for every frame a layout combination is held, not only the frame the
+// layout changes in. Every button in those combinations means something to a
 // title as well - L3, R3, the shoulders, Select - so without this a layout
 // change also fires whatever the game has on them. Suppressing only the edge
 // frame was not enough: a press is held across many frames and the title saw
@@ -2720,8 +2720,7 @@ static std::string s_amiibo_option_selected;
 enum class LibretroAmiiboButton
 {
 	None,
-	// Select together with a shoulder or trigger; while held, the title sees
-	// no input (s_layout_combo_held_this_frame).
+	// Select together with a shoulder or trigger.
 	SelectL,
 	SelectR,
 	SelectL2,
@@ -5133,6 +5132,7 @@ RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device)
 	if (s_port_device[port] == device)
 		return;
 	s_port_device[port] = device;
+	libretro_log(RETRO_LOG_INFO, "input: port %u set to device %u\n", port + 1, device);
 
 	// Before a title is loaded this is just recorded: libretro_setup_controllers
 	// runs as part of the launch and will read it then. Changing a port while a
@@ -7865,6 +7865,38 @@ static void libretro_update_name_entry()
 	}
 }
 
+// Which RetroPad buttons port 1 hands the core, in the log only, for telling
+// "the frontend sends nothing" from "the game ignores it".
+static uint32_t s_last_port1_mask = 0;
+static uint32_t s_input_changes_logged = 0;
+
+static void libretro_report_port1_input(uint32_t mask)
+{
+	if (mask == s_last_port1_mask)
+		return;
+	s_last_port1_mask = mask;
+	static const char* const names[16] = {"B", "Y", "Select", "Start", "Up", "Down", "Left", "Right",
+		"A", "X", "L", "R", "L2", "R2", "L3", "R3"};
+	std::string pressed;
+	for (uint32_t id = 0; id < 16; ++id)
+	{
+		if (!(mask & (1u << id)))
+			continue;
+		if (!pressed.empty())
+			pressed += " + ";
+		pressed += names[id];
+	}
+	if (pressed.empty())
+		pressed = "nothing";
+	// The log gets the first changes of a session, enough to see whether
+	// anything arrives, without a line for every press of a long session.
+	if (s_input_changes_logged < 50)
+	{
+		++s_input_changes_logged;
+		libretro_log(RETRO_LOG_INFO, "input: port 1 (device %u) sends %s\n", s_port_device[0], pressed.c_str());
+	}
+}
+
 static void libretro_poll_input()
 {
 	if (!input_poll_cb || !input_state_cb)
@@ -7894,6 +7926,13 @@ static void libretro_poll_input()
 
 	auto& state = s_input_state;
 	const auto& pad0 = s_port_state[0];
+	{
+		uint32_t mask = 0;
+		for (uint32_t id = 0; id < 16; ++id)
+			if (pad0.buttons[id])
+				mask |= 1u << id;
+		libretro_report_port1_input(mask);
+	}
 
 	// Map libretro joypad buttons to Wii U GamePad.
 	//
@@ -7976,8 +8015,8 @@ static void libretro_poll_input()
 		s_next_layout_button_held = down;
 	}
 
-	// The amiibo shortcut, on the press, and like the layout one the title
-	// does not see the frames it is held in.
+	// The amiibo shortcut, on the press. Unlike the layout one it leaves the
+	// title's input alone: Select and a shoulder reach the game as usual.
 	if (s_amiibo_button != LibretroAmiiboButton::None)
 	{
 		const auto& pad = s_port_state[0];
@@ -7993,8 +8032,6 @@ static void libretro_poll_input()
 		const bool down = pad.buttons[RETRO_DEVICE_ID_JOYPAD_SELECT] != 0 && pad.buttons[other] != 0;
 		if (down && !s_amiibo_button_held)
 			libretro_tap_amiibo();
-		if (down)
-			s_layout_combo_held_this_frame = true;
 		s_amiibo_button_held = down;
 	}
 
