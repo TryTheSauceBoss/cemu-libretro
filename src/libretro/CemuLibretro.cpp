@@ -2172,9 +2172,9 @@ static void libretro_init_paths()
 	// RetroArch can already sort saves per core, in which case the directory it
 	// hands over is named after this one - and appending our own would make
 	// saves/Cemu/Cemu. Add the subdirectory only where it is not there yet.
-	// This build is named Cemu+Amiibo so it can sit next to the stock core;
-	// a directory RetroArch sorted under that name is swapped for its Cemu
-	// sibling, so both cores share keys, saves and mlc01.
+	// Earlier amiibo builds were named Cemu+Amiibo; a directory RetroArch
+	// sorted under that name is swapped for its Cemu sibling, so both cores
+	// share keys, saves and mlc01.
 	const auto in_named_dir = [](const fs::path& dir) {
 		fs::path named = dir;
 		if (named.filename() == "Cemu+Amiibo")
@@ -5010,7 +5010,11 @@ RETRO_API unsigned retro_api_version()
 
 RETRO_API void retro_get_system_info(struct retro_system_info* info)
 {
-	info->library_name = "Cemu+Amiibo";
+	// The stock core's name: RetroArch keeps remaps, input overrides, core
+	// options and save folders under it, so this build uses the controls and
+	// settings already made for Cemu. What the menu shows is display_name in
+	// cemu_amiibo_libretro.info, and the file name keeps the two cores apart.
+	info->library_name = "Cemu";
 	// The commit of this build after the upstream version, so Core Information
 	// tells one amiibo build from the next (they all share one file name).
 	info->library_version = "2.6-411-gb487cb70 amiibo-" LIBRETRO_AMIIBO_STR(EMULATOR_HASH);

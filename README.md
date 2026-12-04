@@ -1,6 +1,6 @@
 # Cemu Libretro (Cemu+Amiibo)
 
-Cemu (Wii U emulator) as a libretro core for RetroArch, with amiibo support in the core options. It shows up in RetroArch as **Nintendo - Wii U (Cemu+Amiibo)** and is built as `cemu_amiibo_libretro`, so it installs next to the stock Cemu core rather than replacing it. Both use the same `system/Cemu` and `saves/Cemu` folders, so keys, games and saves are shared.
+Cemu (Wii U emulator) as a libretro core for RetroArch, with amiibo support in the core options. It shows up in RetroArch as **Nintendo - Wii U (Cemu+Amiibo)** and is built as `cemu_amiibo_libretro`, so it installs next to the stock Cemu core rather than replacing it. Its internal name is the stock core's, `Cemu`, so RetroArch gives both the same remaps, input overrides, core options and folders: keys, games, saves and controls are shared.
 
 ## Download (Android)
 

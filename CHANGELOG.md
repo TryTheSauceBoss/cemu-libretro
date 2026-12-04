@@ -4,6 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## Unreleased
 
+- Controls set up for the stock Cemu core apply again: the core's internal name is back to Cemu, so RetroArch uses the same remaps, input overrides, core options and save folders as for the stock core. It still shows as Nintendo - Wii U (Cemu+Amiibo) and installs next to it as its own file.
 - The Tap Amiibo Button shortcut no longer hides every button from the game while its combination is held; it only taps.
 - Amiibo that were never given an owner are reported to the game as owned by the account's Mii (new option Owner for amiibo Without One, on by default; off reports an empty owner as standalone Cemu does). Animal Crossing amiibo Festival stopped on its welcome screen with the empty owner. Nothing is written to the amiibo file.
 - Amiibo: new category Amiibo with Amiibo Location, Amiibo Folder, Amiibo Letter, Amiibo, Refresh Amiibo List, Tap Amiibo and Tap Amiibo Button. Amiibo are `.bin` dumps, read from `system/Cemu/amiibo/`, from a folder named `amiibo` on internal storage or an SD card (at the top or one folder down), from one next to the loaded game, or from folders listed in `system/Cemu/amiibo_paths.txt`. A folder with more amiibo than RetroArch can list at once is split by first letter, so there is no limit on how many. Picking one while a game runs taps it on the GamePad's NFC reader, the same as standalone Cemu's "Scan NFC tag from file", and the game's data is written back into the file.
