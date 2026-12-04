@@ -4,6 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## Unreleased
 
+- GamePad presses reach games that wait for a press: the core handed the game which buttons were held, but never which were just pressed or released, and never the sticks as direction buttons, as standalone does. Text that moves on with A (Animal Crossing amiibo Festival's welcome) did not, and menus did not move with the stick.
 - Controls set up for the stock Cemu core apply again: the core's internal name is back to Cemu, so RetroArch uses the same remaps, input overrides, core options and save folders as for the stock core. It still shows as Nintendo - Wii U (Cemu+Amiibo) and installs next to it as its own file.
 - The Tap Amiibo Button shortcut no longer hides every button from the game while its combination is held; it only taps.
 - Amiibo that were never given an owner are reported to the game as owned by the account's Mii (new option Owner for amiibo Without One, on by default; off reports an empty owner as standalone Cemu does). Animal Crossing amiibo Festival stopped on its welcome screen with the empty owner. Nothing is written to the amiibo file.
