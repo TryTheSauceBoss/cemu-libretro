@@ -167,6 +167,28 @@ struct AArch64GenContext_t : CodeGenerator
 
 	// cold code emitted after the main code
 	std::vector<std::function<void()>> m_coldCode;
+	size_t m_coldCodeFirstUse = 0; // code offset of the first branch into the pending cold code
+
+	void addColdCode(std::function<void()>&& code)
+	{
+		if (m_coldCode.empty())
+			m_coldCodeFirstUse = getSize();
+		m_coldCode.emplace_back(std::move(code));
+	}
+
+	// cold code is entered by b.cond (+/-1MB). Functions can generate more than that (Ninja Gaiden 3: Razor's Edge), so
+	// pending cold code is emitted between segments, behind a branch, before the first branch into it gets out of reach
+	void flushColdCodeIfFar()
+	{
+		if (m_coldCode.empty() || getSize() - m_coldCodeFirstUse < 0x40000)
+			return;
+		Label skipColdCode;
+		b(skipColdCode);
+		for (auto& code : m_coldCode)
+			code();
+		m_coldCode.clear();
+		L(skipColdCode);
+	}
 
 	std::map<IMLSegment*, size_t> segmentStarts;
 	void storeSegmentStart(IMLSegment* imlSegment)
@@ -396,7 +418,7 @@ void AArch64GenContext_t::r_name(IMLInstruction* imlInstruction)
 		{
 			ldr(regR, AdrUimm(HCPU_REG, offsetof(PPCInterpreter_t, gpr) + sizeof(uint32) * (name - PPCREC_NAME_R0)));
 		}
-		else if (name >= PPCREC_NAME_SPR0 && name < PPCREC_NAME_SPR0 + 999)
+		else if (name >= PPCREC_NAME_SPR0 && name < PPCREC_NAME_SPR0 + 1024)
 		{
 			uint32 sprIndex = (name - PPCREC_NAME_SPR0);
 			if (sprIndex == SPR_LR)
@@ -477,7 +499,7 @@ void AArch64GenContext_t::name_r(IMLInstruction* imlInstruction)
 		{
 			str(regR, AdrUimm(HCPU_REG, offsetof(PPCInterpreter_t, gpr) + sizeof(uint32) * (name - PPCREC_NAME_R0)));
 		}
-		else if (name >= PPCREC_NAME_SPR0 && name < PPCREC_NAME_SPR0 + 999)
+		else if (name >= PPCREC_NAME_SPR0 && name < PPCREC_NAME_SPR0 + 1024)
 		{
 			uint32 sprIndex = (name - PPCREC_NAME_SPR0);
 			if (sprIndex == SPR_LR)
@@ -1140,30 +1162,40 @@ void AArch64GenContext_t::atomic_cmp_store(IMLInstruction* imlInstruction)
 	WReg valReg = gpReg<WReg>(imlInstruction->op_atomic_compare_store.regWriteValue);
 	WReg cmpValReg = gpReg<WReg>(imlInstruction->op_atomic_compare_store.regCompareValue);
 
+	Label unaligned;
+	Label done;
+	add(TEMP_GPR1.XReg, MEM_BASE_REG, eaReg, ExtMod::UXTW);
+	// CASAL and LDAXR/STLXR fault (SIGBUS) on an address that is not 4 byte aligned, where x86's lock cmpxchg
+	// just works. Sonic Lost World runs stwcx. on an odd address after the title screen: compare and store without
+	// atomicity there, like the PC build effectively does
+	tst(eaReg, 3);
+	bne(unaligned);
 	if (s_cpu.isAtomicSupported())
 	{
 		mov(TEMP_GPR2.WReg, cmpValReg);
-		add(TEMP_GPR1.XReg, MEM_BASE_REG, eaReg, ExtMod::UXTW);
 		casal(TEMP_GPR2.WReg, valReg, AdrNoOfs(TEMP_GPR1.XReg));
 		cmp(TEMP_GPR2.WReg, cmpValReg);
-		cset(outReg, Cond::EQ);
+		b(done);
 	}
 	else
 	{
-		Label notEqual;
 		Label storeFailed;
-
-		add(TEMP_GPR1.XReg, MEM_BASE_REG, eaReg, ExtMod::UXTW);
 		L(storeFailed);
 		ldaxr(TEMP_GPR2.WReg, AdrNoOfs(TEMP_GPR1.XReg));
 		cmp(TEMP_GPR2.WReg, cmpValReg);
-		bne(notEqual);
+		bne(done);
 		stlxr(TEMP_GPR2.WReg, valReg, AdrNoOfs(TEMP_GPR1.XReg));
 		cbnz(TEMP_GPR2.WReg, storeFailed);
-
-		L(notEqual);
-		cset(outReg, Cond::EQ);
+		// flags still EQ from the compare
+		b(done);
 	}
+	L(unaligned);
+	ldr(TEMP_GPR2.WReg, AdrNoOfs(TEMP_GPR1.XReg));
+	cmp(TEMP_GPR2.WReg, cmpValReg);
+	bne(done);
+	str(valReg, AdrNoOfs(TEMP_GPR1.XReg));
+	L(done);
+	cset(outReg, Cond::EQ);
 }
 
 bool AArch64GenContext_t::fpr_load(IMLInstruction* imlInstruction, bool indexed)
@@ -1247,7 +1279,7 @@ bool AArch64GenContext_t::fpr_store(IMLInstruction* imlInstruction, bool indexed
 			ubfx(TEMP_GPR2.XReg, TEMP_GPR2.XReg, 29, 30);
 			orr(TEMP_GPR2.WReg, TEMP_GPR2.WReg, TEMP_GPR1.WReg, ShMod::LSL, 30);
 			L(done);
-			m_coldCode.emplace_back([this, denormal, done, dataDReg]() mutable
+			addColdCode([this, denormal, done, dataDReg]() mutable
 			{
 				// scale denormals before extracting the mantissa
 				L(denormal);
@@ -1489,7 +1521,26 @@ void AArch64GenContext_t::call_imm(IMLInstruction* imlInstruction)
 	ldr(x30, AdrPostImm(sp, 16));
 }
 
+static bool PPCRecompiler_generateAArch64CodeInner(struct PPCRecFunction_t* PPCRecFunction, struct ppcImlGenContext_t* ppcImlGenContext);
+
+// xbyak throws on operands it can't encode (an immediate or offset out of range). Losing one function to the interpreter
+// is better than the uncaught exception aborting the process (Ninja Gaiden 3: Razor's Edge, right after boot)
 bool PPCRecompiler_generateAArch64Code(struct PPCRecFunction_t* PPCRecFunction, struct ppcImlGenContext_t* ppcImlGenContext)
+{
+	try
+	{
+		return PPCRecompiler_generateAArch64CodeInner(PPCRecFunction, ppcImlGenContext);
+	}
+	catch (const std::exception& e)
+	{
+		static std::atomic<uint32> s_logged = 0;
+		if (s_logged.fetch_add(1) < 20)
+			cemuLog_log(LogType::Force, "Recompiler: AArch64 code generation for {:08x} failed ({}), function stays interpreted", PPCRecFunction->ppcAddress, e.what());
+		return false;
+	}
+}
+
+static bool PPCRecompiler_generateAArch64CodeInner(struct PPCRecFunction_t* PPCRecFunction, struct ppcImlGenContext_t* ppcImlGenContext)
 {
 	AArch64Allocator allocator;
 	AArch64GenContext_t aarch64GenContext{&allocator};
@@ -1500,6 +1551,7 @@ bool PPCRecompiler_generateAArch64Code(struct PPCRecFunction_t* PPCRecFunction, 
 	{
 		if (codeGenerationFailed)
 			break;
+		aarch64GenContext.flushColdCodeIfFar();
 		segIt->x64Offset = aarch64GenContext.getSize();
 
 		aarch64GenContext.storeSegmentStart(segIt);

@@ -4,6 +4,13 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Fixes from Fractal (dfdx047/Fractal, an Android Cemu fork, MPL-2.0) for crashes on ARM64:
+  - Sonic Lost World no longer closes right after the title screen: `stwcx.` on an address that is not 4-byte aligned faulted on ARM64; it is now a plain compare and store there, in the recompiler and the interpreter.
+  - Star Fox Zero no longer crashes on 64-bit atomics that are not 8-byte aligned; those are done under a lock.
+  - Bayonetta 2 no longer crashes or hangs at boot: the recompiler never loaded the core index (`mfspr UPIR`, an SPR above 998).
+  - Ninja Gaiden 3: Razor's Edge no longer crashes on functions of more than 1 MB of ARM64 code: cold code is placed within branch range, and a function the ARM64 code generator cannot encode stays interpreted instead of ending the process.
+  - Assassin's Creed IV: Black Flag's jungle goes black much less often: the recompiler's `fsel` now copies the whole register, as the interpreter does.
+  - `ps_nabs` and `dcbt` are recompiled instead of sending their function to the interpreter.
 - GamePad presses reach games that wait for a press: VPADRead handed the game the buttons held, but not which were just pressed or released, nor the sticks as direction buttons and button repeat, as standalone Cemu's VPADController does. Text that moves on with A (Animal Crossing amiibo Festival's welcome) never did, and menus did not follow the sticks.
 
 ## November 2026
