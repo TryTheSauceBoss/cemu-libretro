@@ -4,8 +4,10 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
-- Each game remembers the amiibo it was last tapped with (`system/Cemu/amiibo_last.txt`): when the game starts it is the selected amiibo again and a Disc Control entry, ready for Tap Amiibo, its button or Insert, without picking it again. It is not tapped by itself.
-- New option Amiibo > Remove Amiibo takes the amiibo off the GamePad, as lifting the figure would, for games that wait for that; Disc Control's Eject does the same. Amiibo Hold Time has Until Removed, which leaves it on until then (or the next tap).
+- Each game remembers the amiibo it was last tapped with (`system/Cemu/amiibo_last.txt`): when the game starts it is the selected amiibo again, ready for Tap Amiibo or its button, without picking it again. It is not tapped by itself.
+- New option Amiibo > Remove Amiibo takes the amiibo off the GamePad, as lifting the figure would, for games that wait for that. Amiibo Hold Time has Until Removed, which leaves it on until then (or the next tap).
+- Amiibo are picked in the core options only: Disc Control is no longer used for them, so `.bin` is not among the core's extensions and RetroArch does not offer the core for other systems' `.bin` files. A folder can still be chosen with RetroArch's own browser through Settings > Directory > File Browser, which is listed first in Amiibo Location.
+- At a game's start, the amiibo folders are walked only once the saved location (and the saved folder's amiibo once the saved folder) is known, not first for the default one; each location and folder is read once per load and on Refresh Amiibo List.
 - Amiibo folders on a large SD card no longer hold up a game's start: only `.bin` files of an amiibo's size (532 to 572 bytes) count, so other systems' disc images are not taken for amiibo; Amiibo Folder looks at most 4 folders deep and for at most 3 seconds, and skips `Android` and hidden folders.
 - Merged the original core's translation updates.
 - Fixes from Fractal (dfdx047/Fractal, an Android Cemu fork, MPL-2.0) for crashes on ARM64:
