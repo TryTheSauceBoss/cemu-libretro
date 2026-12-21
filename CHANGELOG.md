@@ -11,6 +11,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
   - Ninja Gaiden 3: Razor's Edge no longer crashes on functions of more than 1 MB of ARM64 code: cold code is placed within branch range, and a function the ARM64 code generator cannot encode stays interpreted instead of ending the process.
   - Assassin's Creed IV: Black Flag's jungle goes black much less often: the recompiler's `fsel` now copies the whole register, as the interpreter does.
   - `ps_nabs` and `dcbt` are recompiled instead of sending their function to the interpreter.
+  - Qualcomm's own Vulkan driver (not Turnip): Twilight Princess HD's minimap is no longer black, and draws Cars 3, Ninja Gaiden 3 and Disney Infinity 3.0 skipped are drawn again. The geometry shader that draws rectangles now declares the same `gl_PerVertex` as the vertex shaders and writes every input the pixel shader reads.
 - GamePad presses reach games that wait for a press: VPADRead handed the game the buttons held, but not which were just pressed or released, nor the sticks as direction buttons and button repeat, as standalone Cemu's VPADController does. Text that moves on with A (Animal Crossing amiibo Festival's welcome) never did, and menus did not follow the sticks.
 
 ## November 2026
