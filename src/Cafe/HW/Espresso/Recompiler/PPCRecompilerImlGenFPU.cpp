@@ -691,6 +691,12 @@ bool PPCRecompilerImlGen_FSEL(ppcImlGenContext_t* ppcImlGenContext, uint32 opcod
 	DefinePS0(fprB, frB);
 	DefinePS0(fprC, frC);
 	DefinePS0(fprD, frD);
+	// fsel copies the whole selected register, ps1 too, as the interpreter does. With only ps0 the jungle of AC IV's
+	// first island went black every time (a stale ps1 reached the game's culling). ps1 first, frD may be frA
+	DefinePS1(fprBps1, frB);
+	DefinePS1(fprCps1, frC);
+	DefinePS1(fprDps1, frD);
+	ppcImlGenContext->emitInst().make_fpr_r_r_r_r(IMLOperation::OP_FPR_SELECT, fprDps1, fprA, fprBps1, fprCps1);
 	ppcImlGenContext->emitInst().make_fpr_r_r_r_r(IMLOperation::OP_FPR_SELECT, fprD, fprA, fprB, fprC);
 	return true;
 }
@@ -1521,6 +1527,28 @@ bool PPCRecompilerImlGen_PS_ABS(ppcImlGenContext_t* ppcImlGenContext, uint32 opc
 
 	ppcImlGenContext->emitInst().make_fpr_r(IMLOperation::OP_FPR_ABS, fprDps0);
 	ppcImlGenContext->emitInst().make_fpr_r(IMLOperation::OP_FPR_ABS, fprDps1);
+	return true;
+}
+
+// ps_nabs: frD = -|frB| for both slots (sign bit set, no rounding)
+bool PPCRecompilerImlGen_PS_NABS(ppcImlGenContext_t* ppcImlGenContext, uint32 opcode)
+{
+	sint32 frD, frB;
+	frB = (opcode>>11)&0x1F;
+	frD = (opcode>>21)&0x1F;
+
+	DefinePS0(fprBps0, frB);
+	DefinePS1(fprBps1, frB);
+	DefinePS0(fprDps0, frD);
+	DefinePS1(fprDps1, frD);
+
+	if (frB != frD)
+	{
+		ppcImlGenContext->emitInst().make_fpr_r_r(IMLOperation::OP_FPR_ASSIGN, fprDps0, fprBps0);
+		ppcImlGenContext->emitInst().make_fpr_r_r(IMLOperation::OP_FPR_ASSIGN, fprDps1, fprBps1);
+	}
+	ppcImlGenContext->emitInst().make_fpr_r(IMLOperation::OP_FPR_NEGATIVE_ABS, fprDps0);
+	ppcImlGenContext->emitInst().make_fpr_r(IMLOperation::OP_FPR_NEGATIVE_ABS, fprDps1);
 	return true;
 }
 

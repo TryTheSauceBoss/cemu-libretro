@@ -8,6 +8,14 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 - New option Amiibo > Remove Amiibo takes the amiibo off the GamePad, as lifting the figure would, for games that wait for that; Disc Control's Eject does the same. Amiibo Hold Time has Until Removed, which leaves it on until then (or the next tap).
 - Amiibo folders on a large SD card no longer hold up a game's start: only `.bin` files of an amiibo's size (532 to 572 bytes) count, so other systems' disc images are not taken for amiibo; Amiibo Folder looks at most 4 folders deep and for at most 3 seconds, and skips `Android` and hidden folders.
 - Merged the original core's translation updates.
+- Fixes from Fractal (dfdx047/Fractal, an Android Cemu fork, MPL-2.0) for crashes on ARM64:
+  - Sonic Lost World no longer closes right after the title screen: `stwcx.` on an address that is not 4-byte aligned faulted on ARM64; it is now a plain compare and store there, in the recompiler and the interpreter.
+  - Star Fox Zero no longer crashes on 64-bit atomics that are not 8-byte aligned; those are done under a lock.
+  - Bayonetta 2 no longer crashes or hangs at boot: the recompiler never loaded the core index (`mfspr UPIR`, an SPR above 998).
+  - Ninja Gaiden 3: Razor's Edge no longer crashes on functions of more than 1 MB of ARM64 code: cold code is placed within branch range, and a function the ARM64 code generator cannot encode stays interpreted instead of ending the process.
+  - Assassin's Creed IV: Black Flag's jungle goes black much less often: the recompiler's `fsel` now copies the whole register, as the interpreter does.
+  - `ps_nabs` and `dcbt` are recompiled instead of sending their function to the interpreter.
+  - Qualcomm's own Vulkan driver (not Turnip): Twilight Princess HD's minimap is no longer black, and draws Cars 3, Ninja Gaiden 3 and Disney Infinity 3.0 skipped are drawn again. The geometry shader that draws rectangles now declares the same `gl_PerVertex` as the vertex shaders and writes every input the pixel shader reads.
 
 ## November 2026
 
