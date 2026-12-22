@@ -17,6 +17,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
   - Ninja Gaiden 3: Razor's Edge no longer crashes on functions of more than 1 MB of ARM64 code: cold code is placed within branch range, and a function the ARM64 code generator cannot encode stays interpreted instead of ending the process.
   - Assassin's Creed IV: Black Flag's jungle goes black much less often: the recompiler's `fsel` now copies the whole register, as the interpreter does.
   - `ps_nabs` and `dcbt` are recompiled instead of sending their function to the interpreter.
+  - Adreno GPUs (Qualcomm's driver and Turnip): shaders follow the Wii U GPU's rules when MIN, MAX, LOG or a clamp meets NaN, which Adreno otherwise passes on, so Watch Dogs' stadium and bloom no longer wash out to white. Indexed register access in shaders no longer uses the register array that Qualcomm's shader compiler crashes on, so Tekken Tag Tournament 2 (first fight) and Pikmin 3 no longer crash. Shaders are compiled again once on these GPUs.
   - Qualcomm's own Vulkan driver (not Turnip): Twilight Princess HD's minimap is no longer black, and draws Cars 3, Ninja Gaiden 3 and Disney Infinity 3.0 skipped are drawn again. The geometry shader that draws rectangles now declares the same `gl_PerVertex` as the vertex shaders and writes every input the pixel shader reads.
 
 ## November 2026

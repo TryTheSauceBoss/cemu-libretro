@@ -221,6 +221,11 @@ void VulkanRenderer::DetermineVendor()
 
 	if(driverId == VK_DRIVER_ID_MESA_RADV || driverId == VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA)
 		m_vendor = GfxVendor::Mesa;
+	// Adreno (Qualcomm driver and Turnip) returns NaN from min/max/clamp with a NaN operand where the R600 returns the other
+	// operand, so a NaN the console drops reaches the framebuffer: Watch Dogs' stadium washed out to white (from Fractal)
+	m_minMaxReturnsNaN = properties.properties.vendorID == 0x5143;
+	// the Qualcomm shader compiler crashes on dynamically indexed GPR arrays (from Fractal)
+	m_relativeWriteSwitch = properties.properties.vendorID == 0x5143;
 
 	cemuLog_log(LogType::Force, "Using GPU: {}", properties.properties.deviceName);
 
