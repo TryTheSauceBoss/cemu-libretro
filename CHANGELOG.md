@@ -10,7 +10,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 - At a game's start, the amiibo folders are walked only once the saved location (and the saved folder's amiibo once the saved folder) is known, not first for the default one; each location and folder is read once per load and on Refresh Amiibo List.
 - Amiibo folders on a large SD card no longer hold up a game's start: only `.bin` files of an amiibo's size (532 to 572 bytes) count, so other systems' disc images are not taken for amiibo; Amiibo Folder looks at most 4 folders deep and for at most 3 seconds, and skips `Android` and hidden folders.
 - Merged the original core's translation updates.
-- Fixes from Fractal (dfdx047/Fractal, an Android Cemu fork, MPL-2.0) for crashes on ARM64:
+- Fixes from Fractal (dfdx047/Fractal, an Android Cemu fork, MPL-2.0) for ARM64 and Android GPUs:
   - Sonic Lost World no longer closes right after the title screen: `stwcx.` on an address that is not 4-byte aligned faulted on ARM64; it is now a plain compare and store there, in the recompiler and the interpreter.
   - Star Fox Zero no longer crashes on 64-bit atomics that are not 8-byte aligned; those are done under a lock.
   - Bayonetta 2 no longer crashes or hangs at boot: the recompiler never loaded the core index (`mfspr UPIR`, an SPR above 998).
