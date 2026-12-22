@@ -14,6 +14,15 @@
 #include "util/helpers/StringBuf.h"
 
 #include <bitset>
+
+// the output clamp, MIN/MAX and the LOG input clamp with the R600 NaN rules instead of GLSL clamp/min/max, whose result
+// is undefined for NaN. Mali and desktop GPUs return the non-NaN operand (like the Wii U GPU), Adreno returns NaN, so a
+// NaN that the console turns into 0 reaches the framebuffer (Watch Dogs on Adreno: the stadium washed out to white).
+// From Fractal (dfdx047/Fractal); on for GPUs whose min/max return NaN (Renderer::MinMaxReturnsNaN)
+static bool _nanClamp()
+{
+	return g_renderer && g_renderer->MinMaxReturnsNaN();
+}
 #include <boost/container/small_vector.hpp>
 
 #define _CRLF	"\r\n"
@@ -504,6 +513,13 @@ void _emitInstructionOutputVariableName(LatteDecompilerShaderContext* shaderCont
 	else
 	{
 		// output to GPR. Aliasing to PV/PS happens at the end of the group
+		if (aluInstruction->destRel != 0 && shaderContext->typeTracker.switchRelativeGPRWrites)
+		{
+			// stored to the indexed GPR at the end of the group, see _emitALUGroupRelativeGPRWrites
+			src->addFmt("relW{}", aluInstruction->aluUnit);
+			_appendRegisterTypeSuffix(src, outputDataType);
+			return;
+		}
 		src->add(_getRegisterVarName(shaderContext, aluInstruction->destGpr, aluInstruction->destRel==0?-1:aluInstruction->indexMode));
 		_appendChannelAccess(src, aluInstruction->destElem);
 	}
@@ -784,8 +800,9 @@ void _emitCodeToReadRelativeGPR(LatteDecompilerShaderContext* shaderContext, Lat
 	else
 		cemu_assert_unimplemented();
 	
-	if( LATTE_DECOMPILER_DTYPE_SIGNED_INT != requiredType )
-		_emitTypeConversionPrefix(shaderContext, LATTE_DECOMPILER_DTYPE_SIGNED_INT, requiredType);
+	const sint32 registerType = shaderContext->typeTracker.defaultDataType;
+	if( registerType != requiredType )
+		_emitTypeConversionPrefix(shaderContext, registerType, requiredType);
 
 	// generated code looks like this:
 	// result = ((lookupIndex==0)?GPR5:(lookupIndex==1)?GPR6:(lookupIndex==2)?GPR7:...:(lookupIndex==122)?GPR127:0)
@@ -802,9 +819,9 @@ void _emitCodeToReadRelativeGPR(LatteDecompilerShaderContext* shaderContext, Lat
 		_appendChannelAccess(src, aluInstruction->sourceOperand[operandIndex].chan);
 		src->add(":");
 	}
-	src->add("0)");
-	if( LATTE_DECOMPILER_DTYPE_SIGNED_INT != requiredType )
-		_emitTypeConversionSuffix(shaderContext, LATTE_DECOMPILER_DTYPE_SIGNED_INT, requiredType);
+	src->add(registerType == LATTE_DECOMPILER_DTYPE_FLOAT ? "0.0)" : "0)");
+	if( registerType != requiredType )
+		_emitTypeConversionSuffix(shaderContext, registerType, requiredType);
 }
 
 void _emitOperandInputCode(LatteDecompilerShaderContext* shaderContext, LatteDecompilerALUInstruction* aluInstruction, sint32 operandIndex, sint32 requiredType)
@@ -1256,14 +1273,15 @@ void _emitALUOP2InstructionCode(LatteDecompilerShaderContext* shaderContext, Lat
 		_emitInstructionOutputVariableName(shaderContext, aluInstruction);
 		src->add(" = ");
 		_emitTypeConversionPrefix(shaderContext, LATTE_DECOMPILER_DTYPE_FLOAT, outputType);
+		const bool nanRules = _nanClamp();
 		if( aluInstruction->opcode == ALU_OP2_INST_MAX )
-			src->add("max");
+			src->add(nanRules ? "maxR6" : "max");
 		else if( aluInstruction->opcode == ALU_OP2_INST_MIN )
-			src->add("min");
+			src->add(nanRules ? "minR6" : "min");
 		else if (aluInstruction->opcode == ALU_OP2_INST_MAX_DX10)
-			src->add("max");
+			src->add(nanRules ? "maxDX10" : "max");
 		else if (aluInstruction->opcode == ALU_OP2_INST_MIN_DX10)
-			src->add("min");
+			src->add(nanRules ? "minDX10" : "min");
 		src->add("(");
 		_emitOperandInputCode(shaderContext, aluInstruction, 0, LATTE_DECOMPILER_DTYPE_FLOAT);
 		src->add(", ");
@@ -1294,9 +1312,9 @@ void _emitALUOP2InstructionCode(LatteDecompilerShaderContext* shaderContext, Lat
 	else if( aluInstruction->opcode == ALU_OP2_INST_LOG_CLAMPED ||
 		aluInstruction->opcode == ALU_OP2_INST_LOG_IEEE )
 	{
-		src->add("tempResultf = max(0.0, ");
+		src->add(_nanClamp() ? "tempResultf = maxR6(" : "tempResultf = max(0.0, ");
 		_emitOperandInputCode(shaderContext, aluInstruction, 0, LATTE_DECOMPILER_DTYPE_FLOAT);
-		src->add(");" _CRLF);
+		src->add(_nanClamp() ? ", 0.0);" _CRLF : ");" _CRLF);
 
 		src->add("tempResultf = log2(tempResultf);" _CRLF);
 		if( aluInstruction->opcode == ALU_OP2_INST_LOG_CLAMPED )
@@ -1983,6 +2001,32 @@ void _emitGPRVectorAssignment(LatteDecompilerShaderContext* shaderContext, Latte
 	src->add(" = ");
 }
 
+// indexed GPR writes in the switch form (typeTracker.switchRelativeGPRWrites): the instructions wrote relW<unit>, store
+// each to GPR <destGpr + AR>. Only registers that are declared can be read later, the others are skipped
+static void _emitALUGroupRelativeGPRWrites(LatteDecompilerShaderContext* shaderContext, LatteDecompilerALUInstruction* aluInstr, size_t numInstr)
+{
+	if (!shaderContext->typeTracker.switchRelativeGPRWrites)
+		return;
+	StringBuf* src = shaderContext->shaderSource;
+	for (size_t i = 0; i < numInstr; i++)
+	{
+		const LatteDecompilerALUInstruction& inst = aluInstr[i];
+		if (inst.destRel == 0 || inst.writeMask == 0 || (!inst.isOP3 && inst.opcode == ALU_OP2_INST_NOP))
+			continue;
+		cemu_assert_debug(inst.indexMode <= GPU7_INDEX_AR_W);
+		src->addFmt("switch({}+ARi.{}) {{" _CRLF, inst.destGpr, _getElementStrByIndex(inst.indexMode & 3));
+		for (sint32 gprIndex = 0; gprIndex < LATTE_NUM_GPR; gprIndex++)
+		{
+			if ((shaderContext->analyzer.gprUseMask[gprIndex / 8] & (1 << (gprIndex % 8))) == 0)
+				continue;
+			src->addFmt("case {}: {}.{} = relW{}", gprIndex, _getRegisterVarName(shaderContext, gprIndex), _getElementStrByIndex(inst.destElem), inst.aluUnit);
+			_appendRegisterTypeSuffix(src, shaderContext->typeTracker.defaultDataType);
+			src->add("; break;" _CRLF);
+		}
+		src->add("default: break;" _CRLF "}" _CRLF);
+	}
+}
+
 void _emitALUClauseCode(LatteDecompilerShaderContext* shaderContext, LatteDecompilerCFInstruction* cfInstruction)
 {
 	ALUClauseTemporariesState pvpsState;
@@ -1999,6 +2043,7 @@ void _emitALUClauseCode(LatteDecompilerShaderContext* shaderContext, LatteDecomp
 			// apply PV/PS updates for previous group
 			if (i > 0)
 			{
+				_emitALUGroupRelativeGPRWrites(shaderContext, cfInstruction->instructionsALU.data() + groupStartIndex, i - groupStartIndex);
 				pvpsState.TrackGroupOutputPVPS(shaderContext, cfInstruction->instructionsALU.data() + groupStartIndex, i - groupStartIndex);
 			}
 			groupStartIndex = i;
@@ -2080,9 +2125,9 @@ void _emitALUClauseCode(LatteDecompilerShaderContext* shaderContext, LatteDecomp
 			if( outputDataType == LATTE_DECOMPILER_DTYPE_FLOAT )
 			{
 				_emitInstructionOutputVariableName(shaderContext, &aluInstruction);
-				src->add(" = clamp(");
+				src->add(_nanClamp() ? " = satR6(" : " = clamp(");
 				_emitInstructionOutputVariableName(shaderContext, &aluInstruction);
-				src->add(", 0.0, 1.0);" _CRLF);
+				src->add(_nanClamp() ? ");" _CRLF : ", 0.0, 1.0);" _CRLF);
 			}
 			else if( outputDataType == LATTE_DECOMPILER_DTYPE_SIGNED_INT )
 			{
@@ -2134,6 +2179,8 @@ void _emitALUClauseCode(LatteDecompilerShaderContext* shaderContext, LatteDecomp
 			}
 		}
 	}
+	if (!cfInstruction->instructionsALU.empty())
+		_emitALUGroupRelativeGPRWrites(shaderContext, cfInstruction->instructionsALU.data() + groupStartIndex, cfInstruction->instructionsALU.size() - groupStartIndex);
 	shaderContext->aluPVPSState = nullptr;
 }
 
@@ -2793,9 +2840,9 @@ void _emitTEXSetCubemapIndexCode(LatteDecompilerShaderContext* shaderContext, La
 	const char* resultElemTable[4] = {"x","y","z","w"};
 
 	if (shaderContext->typeTracker.defaultDataType == LATTE_DECOMPILER_DTYPE_SIGNED_INT)
-		src->addFmt(" = intBitsToFloat(R{}i.{});" _CRLF, texInstruction->srcGpr, resultElemTable[texInstruction->textureFetch.srcSel[0]]);
+		src->addFmt(" = intBitsToFloat({}.{});" _CRLF, _getRegisterVarName(shaderContext, texInstruction->srcGpr), resultElemTable[texInstruction->textureFetch.srcSel[0]]);
 	else if (shaderContext->typeTracker.defaultDataType == LATTE_DECOMPILER_DTYPE_FLOAT)
-		src->addFmt(" = R{}f.{};" _CRLF, texInstruction->srcGpr, resultElemTable[texInstruction->textureFetch.srcSel[0]]);
+		src->addFmt(" = {}.{};" _CRLF, _getRegisterVarName(shaderContext, texInstruction->srcGpr), resultElemTable[texInstruction->textureFetch.srcSel[0]]);
 	else
 		cemu_assert_unimplemented();
 }
@@ -3776,6 +3823,17 @@ void LatteDecompiler_emitGLSLHelperFunctions(LatteDecompilerShaderContext* shade
 		"	return floatBitsToInt(0.0);\r\n"
 		"return floatBitsToInt(clamp(intBitsToFloat(v), 0.0, 1.0));\r\n"
 	"}\r\n");
+	if (_nanClamp())
+	{
+		// R600 ALU rules: MAX/MIN compare (src0 >= src1 / src0 < src1, so a NaN src0 gives src1), the DX10 variants and
+		// the output clamp return the non-NaN operand / 0
+		fCStr_shaderSource->add("float maxR6(float a, float b){ return a >= b ? a : b; }" _CRLF);
+		fCStr_shaderSource->add("float minR6(float a, float b){ return a < b ? a : b; }" _CRLF);
+		fCStr_shaderSource->add("bool isnanR6(float v){ return (floatBitsToUint(v) & 0x7fffffffu) > 0x7f800000u; }" _CRLF);
+		fCStr_shaderSource->add("float maxDX10(float a, float b){ return isnanR6(a) ? b : (isnanR6(b) ? a : max(a, b)); }" _CRLF);
+		fCStr_shaderSource->add("float minDX10(float a, float b){ return isnanR6(a) ? b : (isnanR6(b) ? a : min(a, b)); }" _CRLF);
+		fCStr_shaderSource->add("float satR6(float v){ return v > 0.0 ? min(v, 1.0) : 0.0; }" _CRLF);
+	}
 	// mul non-ieee way (0*NaN/INF => 0.0)
 	if (shaderContext->options->strictMul)
 	{
@@ -3922,6 +3980,13 @@ void LatteDecompiler_emitGLSLShader(LatteDecompilerShaderContext* shaderContext,
 		src->addFmt("int backupReg0i, backupReg1i, backupReg2i, backupReg3i, backupReg4i;" _CRLF);
 	if (shaderContext->typeTracker.genFloatReg)
 		src->addFmt("float backupReg0f, backupReg1f, backupReg2f, backupReg3f, backupReg4f;" _CRLF);
+	if (shaderContext->typeTracker.switchRelativeGPRWrites)
+	{
+		if (shaderContext->typeTracker.genIntReg)
+			src->addFmt("int relW0i = 0, relW1i = 0, relW2i = 0, relW3i = 0, relW4i = 0;" _CRLF);
+		else
+			src->addFmt("float relW0f = 0.0, relW1f = 0.0, relW2f = 0.0, relW3f = 0.0, relW4f = 0.0;" _CRLF);
+	}
 	if (shaderContext->typeTracker.genIntReg)
 	{
 		src->addFmt("int PV0ix = 0, PV0iy = 0, PV0iz = 0, PV0iw = 0, PV1ix = 0, PV1iy = 0, PV1iz = 0, PV1iw = 0;" _CRLF);

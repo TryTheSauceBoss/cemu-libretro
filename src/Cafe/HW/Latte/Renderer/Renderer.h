@@ -92,6 +92,12 @@ public:
 	virtual void DeleteFontTextures() = 0;
 
 	GfxVendor GetVendor() const { return m_vendor; }
+	// GLSL min/max/clamp return NaN when an operand is NaN (Adreno), where the R600 returns the other operand: the shader
+	// decompiler then emulates the R600 rules for MIN/MAX, the LOG input clamp and the output clamp
+	bool MinMaxReturnsNaN() const { return m_minMaxReturnsNaN; }
+	// indexed GPR accesses without the dynamically indexed GPR array: the Qualcomm shader compiler crashes on that array
+	// (Tekken Tag Tournament 2, Pikmin 3), so writes go through a switch and reads through a select chain
+	bool UseRelativeWriteSwitch() const { return m_relativeWriteSwitch; }
 	virtual bool UseTFViaSSBO() const { return false; }
 	virtual void AppendOverlayDebugInfo() = 0;
 
@@ -175,6 +181,8 @@ protected:
 	virtual void GetVendorInformation() { }
 	RendererAPI m_rendererAPI;
 	GfxVendor m_vendor = GfxVendor::Generic;
+	bool m_minMaxReturnsNaN = false;
+	bool m_relativeWriteSwitch = false;
 	std::string m_selectedDeviceName = "";
 
 	static uint8 SRGBComponentToRGB(uint8 ci);
