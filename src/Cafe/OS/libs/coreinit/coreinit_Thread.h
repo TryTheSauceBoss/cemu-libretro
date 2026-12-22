@@ -619,7 +619,7 @@ namespace coreinit
 	void OSFastCond_Wait(OSFastCond* fastCond, OSFastMutex* fastMutex);
 	void OSFastCond_Signal(OSFastCond* fastCond);
 
-	// scheduler
+	// scheduler (Cemu)
 	void OSSchedulerBegin(sint32 numCPUEmulationThreads);
 	void OSSchedulerEnd();
 	bool OSSchedulerIsActive();
@@ -641,6 +641,11 @@ namespace coreinit
 	uint64 OSSchedulerGetPpcFiberInstructionHeartbeatCount(sint32 coreIndex);
 	bool OSIsSchedulerActive();
 
+	// thread list access (Cemu)
+	std::span<OSThread_t*> OSLockActiveThreadList();
+	bool OSTryLockActiveThreadList(std::span<OSThread_t*>& threadList);
+	void OSUnlockActiveThreadList();
+
 	// internal
 	void __OSAddReadyThreadToRunQueue(OSThread_t* thread);
 	bool __OSCoreShouldSwitchToThread(OSThread_t* currentThread, OSThread_t* newThread, bool sharedPriorityAndAffinityWorkaround);
@@ -651,9 +656,3 @@ namespace coreinit
 }
 
 #pragma pack()
-
-// deprecated / clean up required
-extern MPTR activeThread[256];
-extern sint32 activeThreadCount;
-
-extern SlimRWLock srwlock_activeThreadList;

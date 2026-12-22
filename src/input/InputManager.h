@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/api/Libretro/LibretroControllerProvider.h"
+#include "input/api/ControllerProvider.h"
 
 #include "input/emulated/VPADController.h"
 #include "input/emulated/WPADController.h"
@@ -23,8 +24,6 @@ public:
 	
 	void load() noexcept;
 	bool load(size_t player_index, std::string_view filename = {});
-
-	bool migrate_config(const fs::path& file_path);
 
 	void save() noexcept;
 	bool save(size_t player_index, std::string_view filename = {});

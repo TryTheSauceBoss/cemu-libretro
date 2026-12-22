@@ -2,6 +2,8 @@
 
 Cemu (Wii U emulator) as a libretro core for RetroArch, with amiibo support in the core options. It shows up in RetroArch as **Nintendo - Wii U (Cemu+Amiibo)** and is built as `cemu_amiibo_libretro`, so it installs next to the stock Cemu core rather than replacing it. Its internal name is the stock core's, `Cemu`, so RetroArch gives both the same remaps, input overrides, core options and folders: keys, games, saves and controls are shared.
 
+Version: **2.6-439-gcf79c586 amiibo**, upstream Cemu as merged (`cf79c586`, 22 Dec 2026), with the amiibo commit after it in Core Information.
+
 ## Download (Android)
 
 The newest Android build of this branch, and its `.info`, are always at the same place, no sign-in needed:
@@ -157,7 +159,7 @@ git fetch cemuup main
 git merge cemuup/main
 ```
 
-Last sync: upstream `b487cb70` (merged 10 Nov 2026). The core reports its version as `git describe --tags --match v2.6 cemuup/main` (`2.6-411-gb487cb70`), set in `retro_get_system_info` and `cemu_amiibo_libretro.info`; update both, and the version at the top of this README, on every sync.
+Last sync: upstream `cf79c586` (merged 22 Dec 2026). The core reports its version as `git describe --tags --match v2.6 cemuup/main` (`2.6-439-gcf79c586`), set in `retro_get_system_info` and `cemu_amiibo_libretro.info`; update both, and the version at the top of this README, on every sync.
 
 The fork has no `main` of its own: upstream is merged straight into `libretro`,
 the only long-lived branch here.

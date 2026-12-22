@@ -5044,7 +5044,7 @@ RETRO_API void retro_get_system_info(struct retro_system_info* info)
 	info->library_name = "Cemu";
 	// The commit of this build after the upstream version, so Core Information
 	// tells one amiibo build from the next (they all share one file name).
-	info->library_version = "2.6-411-gb487cb70 amiibo-" LIBRETRO_AMIIBO_STR(EMULATOR_HASH);
+	info->library_version = "2.6-439-gcf79c586 amiibo-" LIBRETRO_AMIIBO_STR(EMULATOR_HASH);
 	info->need_fullpath = true;
 	// tmd: NUS/WUP dumps are a directory of .app files next to a title.tmd,
 	// and pointing the core at that title.tmd loads the title.

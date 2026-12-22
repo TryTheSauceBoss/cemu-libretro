@@ -4,6 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Merged upstream Cemu up to `cf79c586` (version 2.6-439-gcf79c586). For someone using the core: Bayonetta 2 no longer stops when it mixes audio to the remote speakers (`AXSetVoiceDeviceMix` handles them), more AX mix functions, sound accuracy fixes, recompiler instruction and invalidation fixes, BC1 readback, workarounds for Tekken Tag Tournament 2, fetch shader invalidation, colour buffers with an invalid format masked out, and the RECTS fallback for GPUs without geometry shaders. Upstream's own `AXDecodeAdpcmData` replaces the one ported from Fractal; Fractal's filter history and loop fixes stay.
 - Each game remembers the amiibo it was last tapped with (`system/Cemu/amiibo_last.txt`): when the game starts it is the selected amiibo again, ready for Tap Amiibo or its button, without picking it again. It is not tapped by itself.
 - New option Amiibo > Remove Amiibo takes the amiibo off the GamePad, as lifting the figure would, for games that wait for that. Amiibo Hold Time has Until Removed, which leaves it on until then (or the next tap).
 - Amiibo are picked in the core options only: Disc Control is no longer used for them, so `.bin` is not among the core's extensions and RetroArch does not offer the core for other systems' `.bin` files. A folder can still be chosen with RetroArch's own browser through Settings > Directory > File Browser, which is listed first in Amiibo Location.
