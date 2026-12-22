@@ -4,7 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
-- Fixes from Fractal (dfdx047/Fractal, an Android Cemu fork, MPL-2.0) for crashes on ARM64:
+- Fixes from Fractal (dfdx047/Fractal, an Android Cemu fork, MPL-2.0) for ARM64 and Android GPUs:
   - Sonic Lost World no longer closes right after the title screen: `stwcx.` on an address that is not 4-byte aligned faulted on ARM64; it is now a plain compare and store there, in the recompiler and the interpreter.
   - Star Fox Zero no longer crashes on 64-bit atomics that are not 8-byte aligned; those are done under a lock.
   - Bayonetta 2 no longer crashes or hangs at boot: the recompiler never loaded the core index (`mfspr UPIR`, an SPR above 998).
