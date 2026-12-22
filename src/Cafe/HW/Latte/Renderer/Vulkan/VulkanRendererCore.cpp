@@ -1655,7 +1655,8 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 	// The first draw of the run found the pipeline still compiling (async shader compile) and
 	// skipped, leaving no descriptor sets; it has finished since, so they are made here, as the
 	// first draw would have. This used to assert and end the process.
-	if (!m_state.activeVertexDS)
+	// (or a descriptor set the draw had was deleted since: descriptorSets_notifyDeleted)
+	if (!m_state.activeVertexDS || (LatteSHRC_GetActivePixelShader() && !m_state.activePixelDS) || (LatteSHRC_GetActiveGeometryShader() && !m_state.activeGeometryDS))
 	{
 		draw_prepareDescriptorSets(pipeline_info, m_state.activeVertexDS, m_state.activePixelDS, m_state.activeGeometryDS);
 		m_state.descriptorSetsChanged = true;

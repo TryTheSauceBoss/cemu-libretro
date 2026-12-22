@@ -199,6 +199,11 @@ uint32 LatteCP_readU32Deprc()
 		// still no command data available, do some other tasks
 		LatteTiming_HandleTimedVsync();
 		LatteAsyncCommands_checkAndExecute();
+		// occlusion query results reach the guest as soon as the GPU is done with them, not only on the next (virtual)
+		// vsync. A title that waits on GX2QueryGetOcclusionResult after each query otherwise loses up to a vsync per query:
+		// Splinter Cell Blacklist runs 3 per frame and was locked at 20 fps. From Fractal (dfdx047/Fractal 1557a268)
+		if (LatteQuery_HasPendingGX2Queries())
+			LatteQuery_UpdateFinishedQueries();
 		std::this_thread::yield();
 		performanceMonitor.gpuTime_idleTime.endMeasuring();
 	}
@@ -332,9 +337,16 @@ void LatteCP_itSetRegistersGeneric_handleSpecialRanges(uint32 registerStartIndex
 template<uint32 TRegisterBase>
 LatteCMDPtr LatteCP_itSetRegistersGeneric(LatteCMDPtr cmd, uint32 nWords)
 {
+	if (nWords == 0) [[unlikely]]
+		return cmd;
 	nWords--; // subtract the register offset field
 	uint32 registerOffset = LatteReadCMD();
 	uint32 registerIndex = TRegisterBase + registerOffset;
+	if (registerOffset >= LATTE_MAX_REGISTER || registerIndex >= LATTE_MAX_REGISTER || nWords > LATTE_MAX_REGISTER - registerIndex) [[unlikely]]
+	{
+		cemuLog_logOnce(LogType::Force, "LatteCP: ignoring out-of-range register write (base {:04x}, offset {:08x}, count {})", TRegisterBase, registerOffset, nWords);
+		return cmd + nWords;
+	}
 	uint32 registerStartIndex = registerIndex;
 	uint32 registerEndIndex = registerStartIndex + nWords;
 #ifdef CEMU_DEBUG_ASSERT
@@ -383,9 +395,16 @@ LatteCMDPtr LatteCP_itSetRegistersGeneric(LatteCMDPtr cmd, uint32 nWords)
 template<uint32 TRegisterBase, typename TRegRangeCallback>
 bool LatteCP_itSetRegistersGeneric2(LatteCMDPtr cmd, uint32 nWords, TRegRangeCallback cbRegRange)
 {
+	if (nWords == 0) [[unlikely]]
+		return false;
 	nWords--;
 	const uint32 registerOffset = LatteReadCMD();
 	const uint32 registerIndex = TRegisterBase + registerOffset;
+	if (registerOffset >= LATTE_MAX_REGISTER || registerIndex >= LATTE_MAX_REGISTER || nWords > LATTE_MAX_REGISTER - registerIndex) [[unlikely]]
+	{
+		cemuLog_logOnce(LogType::Force, "LatteCP: ignoring out-of-range register write2 (base {:04x}, offset {:08x}, count {})", TRegisterBase, registerOffset, nWords);
+		return false;
+	}
 	const uint32 registerStartIndex = registerIndex;
 	const uint32 registerEndIndex = registerStartIndex + nWords - 1;
 	cemu_assert_debug((registerIndex + nWords) <= LATTE_MAX_REGISTER);

@@ -18,6 +18,24 @@ What changed in the libretro core of this fork, newest first. Changes that come 
   - Assassin's Creed IV: Black Flag's jungle goes black much less often: the recompiler's `fsel` now copies the whole register, as the interpreter does.
   - `ps_nabs` and `dcbt` are recompiled instead of sending their function to the interpreter.
   - Adreno GPUs (Qualcomm's driver and Turnip): shaders follow the Wii U GPU's rules when MIN, MAX, LOG or a clamp meets NaN, which Adreno otherwise passes on, so Watch Dogs' stadium and bloom no longer wash out to white. Indexed register access in shaders no longer uses the register array that Qualcomm's shader compiler crashes on, so Tekken Tag Tournament 2 (first fight) and Pikmin 3 no longer crash. Shaders are compiled again once on these GPUs.
+  - The shader and pipeline caches no longer damage themselves when they grow: the relocated file table's own entry was written into the middle of the new table, after which a cache could ask for 2 GB of memory at boot and every pipeline in it read as corrupt. Caches already damaged that way are repaired when they open.
+  - Pipelines precompiled at boot are built from the GPU state they were cached with, so the driver's own pipeline cache matches them and they are not compiled again in game.
+  - The Amazing Spider-Man shows a picture: frames it copies into the scan buffer with `GX2CopySurface` are presented, and register writes out of range are ignored instead of crashing. `__ghsLock` uses a guest mutex, which fixes its multi-core deadlock.
+  - Assassin's Creed III and IV: occlusion queries still pending when the game reads them count as visible, so terrain and meshes no longer vanish (blue terrain, bridge blackouts), and the recompiler's register allocator keeps a value that Assassin's Creed III's ragdolls read (exploding ragdolls, blackouts).
+  - Watch Dogs: guest memory is 4 GB aligned, so its allocator gets the alignment it asks for (random crashes at boot); rectangles are never culled, so its final upscale and FXAA passes are drawn (frozen picture from the prologue on).
+  - Splinter Cell: Blacklist: copies into 1D surfaces no longer crash it, and `OSGetMapVirtAddrRange` and `OSGetDataPhysAddrRange` are implemented.
+  - Breath of the Wild no longer closes while loading a shader cache whose fetch shaders have 5 to 8 or 13 to 16 fetches in a clause.
+  - Teslagrad no longer stops when saving: shrinking a file (`FSTruncateFile`) works on Android and Linux.
+  - Batman: Arkham Origins (and other games): texture views and descriptor sets that are deleted are cleared from the renderer's state, instead of being used by a later draw.
+  - Resident Evil Revelations no longer crashes on Mali: the A2_B10_G10_R10 render target format is mapped.
+  - ZombiU (USA) starts with update v32 installed: that update keeps it on a black screen (on PC too), so it is started without it, as the Cemu wiki advises.
+  - Disney Infinity 3.0 no longer stops in `getsockname` with a socket the emulator doesn't know.
+  - `psq_lx`, `psq_stx` and their update forms, `eieio` and `dcbi` are recompiled instead of sending their function to the interpreter (The Amazing Spider-Man 2's audio converters kept a core near 100 % while loading).
+  - Fixes inside some games' own code, applied when the game's code loads and only where its exact instructions are found (other versions and regions are left alone): Ninja Gaiden 3: Razor's Edge no longer freezes on a black screen after a few minutes (an event flag race); Monster Hunter 3 Ultimate no longer crashes when the opening movie of a new game ends; New Super Mario Bros. U / New Super Luigi U no longer crash at boot on slow CPUs; Hot Wheels: World's Best Driver and Fast & Furious: Showdown no longer freeze on loads (render thread handshake races).
+  - Super Smash Bros. for Wii U no longer freezes loading a stage: a thread waiting for an `OSMutex` lends its priority to the thread holding it, as Cafe OS does.
+  - Batman: Arkham City no longer freezes for good after New Game ("Saving..."): occlusion queries that end while no host query runs are finished, and a query begun again before its result was written starts over.
+  - Splinter Cell: Blacklist is no longer locked at 20 fps: occlusion query results reach the game while the GPU is idle, not only on the next vsync.
+  - Games that use zlib with their own small allocator (Ninja Gaiden 3) no longer crash where the system's zlib is zlib-ng (some Linux distributions).
   - Qualcomm's own Vulkan driver (not Turnip): Twilight Princess HD's minimap is no longer black, and draws Cars 3, Ninja Gaiden 3 and Disney Infinity 3.0 skipped are drawn again. The geometry shader that draws rectangles now declares the same `gl_PerVertex` as the vertex shaders and writes every input the pixel shader reads.
 
 ## November 2026

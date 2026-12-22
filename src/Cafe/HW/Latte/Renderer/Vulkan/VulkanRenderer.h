@@ -370,6 +370,10 @@ public:
 	// externally callable
 	void GetTextureFormatInfoVK(Latte::E_GX2SURFFMT format, bool isDepth, Latte::E_DIM dim, sint32 width, sint32 height, FormatInfoVK* formatInfoOut);
 	void unregisterGraphicsPipeline(PipelineInfo* pipelineInfo);
+	// a deleted texture view or descriptor set is cleared from the renderer state, so no later draw uses it (from Fractal:
+	// intermittent SIGSEGV in LatteTextureViewVk::CreateView / descriptor sets, Batman: Arkham Origins)
+	void texture_notifyViewDeleted(LatteTextureViewVk* view);
+	void descriptorSets_notifyDeleted(VkDescriptorSetInfo* dsInfo);
 
 private:
 	struct VkRendererState
