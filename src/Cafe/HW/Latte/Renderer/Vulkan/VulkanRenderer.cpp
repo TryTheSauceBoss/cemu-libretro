@@ -932,6 +932,24 @@ VulkanRenderer::VulkanRenderer(VkInstance instance, VkPhysicalDevice physDevice,
 	DetermineVendor();
 	GetDeviceFeatures();
 
+	// What upstream's own constructor sets (cf79c586) and this one has to as well: the shader stages every barrier waits on,
+	// and whether the GPU has geometry shaders (the RECTS fallback and the geometry shader paths go by it). Left unset, the
+	// stage mask was 0 and every barrier was built without its shader stages, which hung the GPU at the first frames. The
+	// device is created with geometryShader whenever the GPU has it (CemuLibretro.cpp, wantFeature)
+	{
+		VkPhysicalDeviceFeatures2 physicalFeatures2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+		if (vkGetPhysicalDeviceFeatures2)
+			vkGetPhysicalDeviceFeatures2(m_physicalDevice, &physicalFeatures2);
+		else
+			physicalFeatures2.features.geometryShader = VK_TRUE; // as before cf79c586: geometry stages always in the barriers
+		m_featureControl.geometryShader = physicalFeatures2.features.geometryShader == VK_TRUE;
+		m_graphicsShaderStageMask = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+		if (m_featureControl.geometryShader)
+			m_graphicsShaderStageMask |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
+		if (!m_featureControl.geometryShader)
+			cemuLog_log(LogType::Force, "Geometry shaders are not supported by the driver. Games which use geometry shaders will not render correctly");
+	}
+
 	// The device is the frontend's, so an extension the GPU advertises is not
 	// necessarily enabled on it - vkGetDeviceProcAddr then returns null and the
 	// first draw jumps through it (crash in draw_setRenderPass). Trust the entry
