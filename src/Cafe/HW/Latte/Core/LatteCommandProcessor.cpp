@@ -199,6 +199,11 @@ uint32 LatteCP_readU32Deprc()
 		// still no command data available, do some other tasks
 		LatteTiming_HandleTimedVsync();
 		LatteAsyncCommands_checkAndExecute();
+		// occlusion query results reach the guest as soon as the GPU is done with them, not only on the next (virtual)
+		// vsync. A title that waits on GX2QueryGetOcclusionResult after each query otherwise loses up to a vsync per query:
+		// Splinter Cell Blacklist runs 3 per frame and was locked at 20 fps. From Fractal (dfdx047/Fractal 1557a268)
+		if (LatteQuery_HasPendingGX2Queries())
+			LatteQuery_UpdateFinishedQueries();
 		std::this_thread::yield();
 		performanceMonitor.gpuTime_idleTime.endMeasuring();
 	}
