@@ -605,7 +605,11 @@ uint64 VulkanRenderer::GetDescriptorSetStateHash(LatteDecompilerShader* shader)
 
 VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo* pipeline_info, LatteDecompilerShader* shader)
 {
-	const uint64 stateHash = GetDescriptorSetStateHash(shader);
+	uint64 stateHash = GetDescriptorSetStateHash(shader);
+	// views replaced by draw_selfDependencyCopy: a set of its own
+	const sint32 viewSubstCount = shader->shaderType == LatteConst::ShaderType::Pixel ? m_state.dsViewSubstCount : 0;
+	for (sint32 k = 0; k < viewSubstCount; k++)
+		stateHash = std::rotl(stateHash, 17) ^ ((m_state.dsViewSubstTo[k]->GetUniqueId() + 1) * 0x9E3779B97F4A7C15ull);
 	cemu_assert_debug(shader->shaderType == LatteConst::ShaderType::Vertex || shader->shaderType == LatteConst::ShaderType::Pixel || shader->shaderType == LatteConst::ShaderType::Geometry);
 	auto& ds_cache = pipeline_info->GetDescriptorSetCache(shader->shaderType);
 	const auto it = ds_cache.find(stateHash);
@@ -691,6 +695,9 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 		}
 
 		auto textureView = m_state.boundTexture[hostTextureUnit];
+		for (sint32 k = 0; k < viewSubstCount; k++)
+			if (textureView == m_state.dsViewSubstFrom[k])
+				textureView = m_state.dsViewSubstTo[k];
 		if (!textureView)
 		{
 			if (textureDim == Latte::E_DIM::DIM_1D)
@@ -1237,18 +1244,30 @@ void VulkanRenderer::draw_setRenderPass()
 	auto vkObjRenderPass = fboVk->GetRenderPassObj();
 	auto vkObjFramebuffer = fboVk->GetFramebufferObj();
 
-	bool feedbackLoopHandlesSelfDependency = UseAttachmentFeedbackLoop() && currentSelfDependencyInfo.HasSelfDependency() && !currentSelfDependencyInfo.HasVertexOrGeometrySelfDependency();
-	bool selfDependencyNeedsPassSplit = currentSelfDependencyInfo.HasSelfDependency() && !feedbackLoopHandlesSelfDependency;
+	// a pixel shader that samples the color attachment it renders to samples a copy taken just before the draw
+	// (draw_selfDependencyCopy), and the pass needs no split or feedback loop for it. On the GPU7 a pixel reads what was there
+	// before the draw, which is what the copy holds. Without VK_EXT_attachment_feedback_loop_layout reading an attachment that
+	// is being written is undefined (the Qualcomm driver returned garbage in blocks: Assassin's Creed IV's bloom), and with it
+	// only a pixel reading its own texel is defined (filters that read the neighbours got colored dots on Turnip: Paper Mario
+	// Color Splash). From Fractal (dfdx047/Fractal 64c4b75c, 70eb6796)
+	m_state.selfDepCopyPixelDS = nullptr;
+	const bool selfDependencyCopied = currentSelfDependencyInfo.HasSelfDependency() && !currentSelfDependencyInfo.HasVertexOrGeometrySelfDependency() &&
+		currentSelfDependencyInfo.GetAspectMask() == VK_IMAGE_ASPECT_COLOR_BIT &&
+		draw_selfDependencyCopy(fboVk, 0xFF);
+	bool feedbackLoopHandlesSelfDependency = !selfDependencyCopied && UseAttachmentFeedbackLoop() && currentSelfDependencyInfo.HasSelfDependency() && !currentSelfDependencyInfo.HasVertexOrGeometrySelfDependency();
+	bool selfDependencyNeedsPassSplit = currentSelfDependencyInfo.HasSelfDependency() && !feedbackLoopHandlesSelfDependency && !selfDependencyCopied;
+	// the copied draw does not sample the attachment: no feedback loop for it
+	const VkImageAspectFlags feedbackLoopAspect = selfDependencyCopied ? 0 : currentSelfDependencyInfo.GetAspectMask();
 	bool overridePassReuse = selfDependencyNeedsPassSplit && (GetConfig().vk_accurate_barriers || m_state.activePipelineInfo->neverSkipAccurateBarrier);
 
 	if (!overridePassReuse && m_state.activeRenderpassFBO == fboVk)
 	{
 		if (m_state.descriptorSetsChanged || feedbackLoopHandlesSelfDependency)
 			sync_inputTexturesChanged(feedbackLoopHandlesSelfDependency);
-		if (UseAttachmentFeedbackLoop() && currentSelfDependencyInfo.GetAspectMask() != m_state.feedbackLoopImageAspect)
+		if (UseAttachmentFeedbackLoop() && feedbackLoopAspect != m_state.feedbackLoopImageAspect)
 		{
-			m_state.feedbackLoopImageAspect = currentSelfDependencyInfo.GetAspectMask();
-			vkCmdSetAttachmentFeedbackLoopEnableEXT(m_state.currentCommandBuffer, currentSelfDependencyInfo.GetAspectMask());
+			m_state.feedbackLoopImageAspect = feedbackLoopAspect;
+			vkCmdSetAttachmentFeedbackLoopEnableEXT(m_state.currentCommandBuffer, feedbackLoopAspect);
 		}
 		return;
 	}
@@ -1279,16 +1298,151 @@ void VulkanRenderer::draw_setRenderPass()
 	}
 
 	m_state.activeRenderpassFBO = fboVk;
-	if (UseAttachmentFeedbackLoop() && currentSelfDependencyInfo.GetAspectMask() != m_state.feedbackLoopImageAspect)
+	if (UseAttachmentFeedbackLoop() && feedbackLoopAspect != m_state.feedbackLoopImageAspect)
 	{
-		m_state.feedbackLoopImageAspect = currentSelfDependencyInfo.GetAspectMask();
-		vkCmdSetAttachmentFeedbackLoopEnableEXT(m_state.currentCommandBuffer, currentSelfDependencyInfo.GetAspectMask());
+		m_state.feedbackLoopImageAspect = feedbackLoopAspect;
+		vkCmdSetAttachmentFeedbackLoopEnableEXT(m_state.currentCommandBuffer, feedbackLoopAspect);
 	}
 
 	vkObjRenderPass->flagForCurrentCommandBuffer();
 	vkObjFramebuffer->flagForCurrentCommandBuffer();
 
 	performanceMonitor.vk.numBeginRenderpassPerFrame.increment();
+}
+
+VkImageAspectFlags VulkanRenderer::draw_getCurrentWriteAspects(CachedFBOVk* fboVk, uint8* colorAttachmentMask) const
+{
+	const auto& ctx = LatteGPUState.contextNew;
+	VkImageAspectFlags aspects = 0;
+	uint8 colorMask = 0;
+	const auto specialOp = ctx.CB_COLOR_CONTROL.get_SPECIAL_OP();
+	if (specialOp != Latte::LATTE_CB_COLOR_CONTROL::E_SPECIALOP::NORMAL && specialOp != Latte::LATTE_CB_COLOR_CONTROL::E_SPECIALOP::DISABLE)
+	{
+		if (colorAttachmentMask)
+			*colorAttachmentMask = 0xFF;
+		return VK_IMAGE_ASPECT_COLOR_BIT | VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; // special states (e.g. clears): assume everything
+	}
+	if (specialOp == Latte::LATTE_CB_COLOR_CONTROL::E_SPECIALOP::NORMAL)
+	{
+		const uint32 targetMask = ctx.CB_TARGET_MASK.get_MASK();
+		for (sint32 i = 0; i < 8; i++)
+			if (fboVk->colorBuffer[i].texture && ((targetMask >> (i * 4)) & 0xF) != 0)
+				colorMask |= (1 << i);
+		if (colorMask)
+			aspects |= VK_IMAGE_ASPECT_COLOR_BIT;
+	}
+	if (colorAttachmentMask)
+		*colorAttachmentMask = colorMask;
+	if (fboVk->hasDepthBuffer())
+	{
+		if (ctx.DB_DEPTH_CONTROL.get_Z_ENABLE() && ctx.DB_DEPTH_CONTROL.get_Z_WRITE_ENABLE())
+			aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
+		if (ctx.DB_DEPTH_CONTROL.get_STENCIL_ENABLE())
+			aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
+	}
+	return aspects;
+}
+
+// a shader that samples its own attachment in many draws per frame keeps the feedback loop or the pass split: copying for each
+// draw would cost more than it fixes
+static bool SelfDepCopyTooFrequent(uint64 shaderHash)
+{
+	struct Entry { uint32 frame; uint32 count; bool frequent; };
+	static std::unordered_map<uint64, Entry> s_shaders;
+	static const uint32 s_maxPerFrame = 8;
+	const uint32 frame = LatteGPUState.frameCounter;
+	auto it = s_shaders.find(shaderHash);
+	if (it == s_shaders.end())
+		it = s_shaders.emplace(shaderHash, Entry{frame, 0, false}).first;
+	Entry& e = it->second;
+	if (e.frequent)
+		return true;
+	if (e.frame != frame)
+	{
+		e.frame = frame;
+		e.count = 0;
+	}
+	if (++e.count > s_maxPerFrame)
+	{
+		e.frequent = true;
+		cemuLog_log(LogType::Force, "Vulkan: pixel shader {:016x} samples its own attachment in more than {} draws per frame: no copy (feedback loop or pass split)", shaderHash, s_maxPerFrame);
+		return true;
+	}
+	return false;
+}
+
+bool VulkanRenderer::draw_selfDependencyCopy(CachedFBOVk* fboVk, uint8 sampledColorAttachments)
+{
+	if (!m_state.activePixelDS || !m_state.activePipelineInfo)
+		return false;
+	uint8 colorWrites = 0;
+	draw_getCurrentWriteAspects(fboVk, &colorWrites);
+	const uint8 hazard = sampledColorAttachments & colorWrites;
+	if (hazard == 0)
+		return false; // only sampled: the regular split and barrier handle it
+	LatteDecompilerShader* pixelShader = LatteSHRC_GetActivePixelShader();
+	if (!pixelShader)
+		return false;
+	if (SelfDepCopyTooFrequent(pixelShader->baseHash))
+		return false;
+	auto overlaps = [](const LatteTextureView* a, const LatteTextureView* b) -> bool
+	{
+		return a->baseTexture == b->baseTexture &&
+			a->firstMip < b->firstMip + b->numMip && b->firstMip < a->firstMip + a->numMip &&
+			a->firstSlice < b->firstSlice + b->numSlice && b->firstSlice < a->firstSlice + a->numSlice;
+	};
+	// pick the views to replace first, so that nothing is copied when one can't be handled
+	sint32 count = 0;
+	for (LatteTextureViewVk* view : m_state.activePixelDS->list_referencedViews)
+	{
+		bool written = false;
+		for (sint32 i = 0; i < 8; i++)
+			if ((hazard & (1 << i)) && fboVk->colorBuffer[i].texture && overlaps(view, fboVk->colorBuffer[i].texture))
+				written = true;
+		if (!written)
+			continue;
+		if (count == 4 || view->baseTexture->Is3DTexture() || view->baseTexture->isDepth)
+			return false;
+		m_state.dsViewSubstFrom[count++] = view;
+	}
+	if (count == 0)
+		return false;
+	for (sint32 k = 0; k < count; k++)
+	{
+		LatteTextureViewVk* view = m_state.dsViewSubstFrom[k];
+		LatteTextureVk* tex = view->GetBaseImage();
+		if (!tex->m_selfDepCopy)
+		{
+			tex->m_selfDepCopy = static_cast<LatteTextureVk*>(texture_createTextureEx(tex->dim, tex->physAddress, tex->physMipAddress, tex->format, tex->width, tex->height,
+				tex->depth, tex->pitch, tex->mipLevels, tex->swizzle, tex->tileMode, tex->isDepth));
+			tex->m_selfDepCopy->isHostOnlyCopy = true;
+			tex->m_selfDepCopy->AllocateOnHost();
+			tex->m_selfDepCopy->isDataDefined = true;
+			cemuLog_log(LogType::Force, "Vulkan: draw of pixel shader {:016x} samples the attachment it renders to (texture {:08x} {}x{} GX2 {:04x}), sampling a copy", pixelShader->baseHash, tex->physAddress, tex->width, tex->height, (uint32)tex->format);
+		}
+		LatteTextureVk* copy = tex->m_selfDepCopy;
+		LatteTextureViewVk* copyView = nullptr;
+		for (LatteTextureViewVk* v : tex->m_selfDepCopyViews)
+			if (v->dim == view->dim && v->format == view->format && v->firstMip == view->firstMip && v->numMip == view->numMip &&
+				v->firstSlice == view->firstSlice && v->numSlice == view->numSlice)
+				copyView = v;
+		if (!copyView)
+		{
+			copyView = new LatteTextureViewVk(GetLogicalDevice(), copy, view->dim, view->format, view->firstMip, view->numMip, view->firstSlice, view->numSlice, false);
+			tex->m_selfDepCopyViews.emplace_back(copyView);
+		}
+		for (sint32 mip = view->firstMip; mip < view->firstMip + view->numMip; mip++)
+		{
+			sint32 effectiveWidth, effectiveHeight;
+			tex->GetEffectiveSize(effectiveWidth, effectiveHeight, mip);
+			texture_copyImageSubData(tex, mip, 0, 0, view->firstSlice, copy, mip, 0, 0, view->firstSlice, effectiveWidth, effectiveHeight, view->numSlice);
+		}
+		m_state.dsViewSubstTo[k] = copyView;
+	}
+	m_state.dsViewSubstCount = count;
+	m_state.selfDepCopyPixelDS = draw_getOrCreateDescriptorSet(m_state.activePipelineInfo, pixelShader);
+	m_state.dsViewSubstCount = 0;
+	return true;
 }
 
 void VulkanRenderer::draw_endRenderPass()
@@ -1552,6 +1706,11 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 	m_state.descriptorSetsChanged = true;
 
 	draw_setRenderPass();
+	// the set that samples the copies is for this draw only (draw_selfDependencyCopy); all sets are bound below anyway
+	if (m_state.selfDepCopyPixelDS)
+		pixelDS = m_state.selfDepCopyPixelDS;
+	m_state.selfDepCopyPixelDSBound = m_state.selfDepCopyPixelDS != nullptr;
+	m_state.selfDepCopyPixelDS = nullptr;
 
 	if (m_state.currentPipeline != vkObjPipeline->GetPipeline())
 	{
@@ -1773,6 +1932,15 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 		draw_updateVkBlendConstants();
 
 	// update descriptor sets
+	if (m_state.selfDepCopyPixelDS || m_state.selfDepCopyPixelDSBound)
+	{
+		// the set that samples the copies is for this draw only (draw_selfDependencyCopy)
+		stageUniformModifiedMask |= (1 << VulkanRendererConst::SHADER_STAGE_INDEX_FRAGMENT);
+		if (m_state.selfDepCopyPixelDS)
+			pixelDS = m_state.selfDepCopyPixelDS;
+		m_state.selfDepCopyPixelDSBound = m_state.selfDepCopyPixelDS != nullptr;
+		m_state.selfDepCopyPixelDS = nullptr;
+	}
 	uint32_t dynamicOffsets[17 * 2];
 	VkDescriptorSet dsArray[2];
 	sint32 dsArraySize = 0;

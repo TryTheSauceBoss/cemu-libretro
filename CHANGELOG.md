@@ -42,6 +42,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
   - Watch Dogs no longer crashes in gameplay: streamout of indexed draws writes its outputs in index buffer order, as the GPU does, so the visibility results it reads back match its list.
   - A uniform buffer whose size register is 0xFFFFFFFF no longer corrupts the buffer cache.
   - Watch Dogs no longer crashes at boot when its archive thread polls before the request manager exists, and its GPU visibility jobs get their streamout results back.
+  - A draw whose pixel shader samples the color target it renders to samples a copy of it taken just before the draw, as the Wii U GPU reads what was there before: Assassin's Creed IV: Black Flag's bloom no longer spreads coloured blocks over particles, loading screens and cutscenes on Qualcomm's driver, and Paper Mario: Color Splash no longer has coloured dots over the picture on Turnip. A shader that does this in more than 8 draws a frame keeps the previous handling, where copying would cost more than it fixes.
   - Qualcomm's own Vulkan driver (not Turnip): Twilight Princess HD's minimap is no longer black, and draws Cars 3, Ninja Gaiden 3 and Disney Infinity 3.0 skipped are drawn again. The geometry shader that draws rectangles now declares the same `gl_PerVertex` as the vertex shaders and writes every input the pixel shader reads.
 
 ## November 2026

@@ -332,6 +332,15 @@ LatteTextureVk::~LatteTextureVk()
 {
 	cemu_assert_debug(views.empty());
 
+	for (LatteTextureViewVk* view : m_selfDepCopyViews)
+		delete view;
+	m_selfDepCopyViews.clear();
+	if (m_selfDepCopy)
+	{
+		delete m_selfDepCopy;
+		m_selfDepCopy = nullptr;
+	}
+
 	s_residentTextureBytes -= m_residentBytes;
 	if (m_bcBytesIfKept != 0)
 	{
