@@ -405,6 +405,14 @@ private:
 		bool descriptorSetsChanged{ false };
 		CachedFBOVk::RendertargetSelfDependencyMask m_curRenderpassSelfDependencyInfo{};
 		VkImageAspectFlags feedbackLoopImageAspect{0xFFFFFFFF};
+		// draw_selfDependencyCopy: pixel descriptor set that samples copies instead of the attachments the draw renders to, for
+		// this draw only (selfDepCopyPixelDSBound: it was bound, the next draw binds the regular set again). While dsViewSubstCount
+		// is set, draw_getOrCreateDescriptorSet replaces the views dsViewSubstFrom with dsViewSubstTo
+		struct VkDescriptorSetInfo* selfDepCopyPixelDS{};
+		bool selfDepCopyPixelDSBound{};
+		class LatteTextureViewVk* dsViewSubstFrom[4]{};
+		class LatteTextureViewVk* dsViewSubstTo[4]{};
+		sint32 dsViewSubstCount{0};
 		// viewport and scissor box
 		VkViewport currentViewport{};
 		VkRect2D currentScissorRect{};
@@ -567,6 +575,8 @@ private:
 	void draw_updateDepthBias(bool forceUpdate);
 
 	void draw_setRenderPass();
+	VkImageAspectFlags draw_getCurrentWriteAspects(class CachedFBOVk* fboVk, uint8* colorAttachmentMask = nullptr) const;
+	bool draw_selfDependencyCopy(class CachedFBOVk* fboVk, uint8 sampledColorAttachments);
 	void draw_endRenderPass();
 
 	void draw_beginSequence() override;

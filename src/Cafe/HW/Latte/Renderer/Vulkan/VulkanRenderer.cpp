@@ -4545,6 +4545,17 @@ void VulkanRenderer::texture_setLatteTexture(LatteTextureView* textureView, uint
 
 void VulkanRenderer::texture_notifyViewDeleted(LatteTextureViewVk* view)
 {
+	for (sint32 k = 0; k < m_state.dsViewSubstCount; )
+	{
+		if (m_state.dsViewSubstFrom[k] == view || m_state.dsViewSubstTo[k] == view)
+		{
+			m_state.dsViewSubstCount--;
+			m_state.dsViewSubstFrom[k] = m_state.dsViewSubstFrom[m_state.dsViewSubstCount];
+			m_state.dsViewSubstTo[k] = m_state.dsViewSubstTo[m_state.dsViewSubstCount];
+		}
+		else
+			k++;
+	}
 	for (auto& bound : m_state.boundTexture)
 	{
 		if (bound == view)
@@ -4557,6 +4568,8 @@ void VulkanRenderer::texture_notifyViewDeleted(LatteTextureViewVk* view)
 
 void VulkanRenderer::descriptorSets_notifyDeleted(VkDescriptorSetInfo* dsInfo)
 {
+	if (m_state.selfDepCopyPixelDS == dsInfo)
+		m_state.selfDepCopyPixelDS = nullptr;
 	for (VkDescriptorSetInfo** active : {&m_state.activeVertexDS, &m_state.activePixelDS, &m_state.activeGeometryDS})
 	{
 		if (*active == dsInfo)
