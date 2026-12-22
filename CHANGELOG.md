@@ -4,6 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Merged upstream Cemu up to `cf79c586` (version 2.6-439-gcf79c586). For someone using the core: Bayonetta 2 no longer stops when it mixes audio to the remote speakers (`AXSetVoiceDeviceMix` handles them), more AX mix functions, sound accuracy fixes, recompiler instruction and invalidation fixes, BC1 readback, workarounds for Tekken Tag Tournament 2, fetch shader invalidation, colour buffers with an invalid format masked out, and the RECTS fallback for GPUs without geometry shaders. Upstream's own `AXDecodeAdpcmData` replaces the one ported from Fractal; Fractal's filter history and loop fixes stay.
 - Fixes from Fractal (dfdx047/Fractal, an Android Cemu fork, MPL-2.0) for ARM64 and Android GPUs:
   - Sonic Lost World no longer closes right after the title screen: `stwcx.` on an address that is not 4-byte aligned faulted on ARM64; it is now a plain compare and store there, in the recompiler and the interpreter.
   - Star Fox Zero no longer crashes on 64-bit atomics that are not 8-byte aligned; those are done under a lock.

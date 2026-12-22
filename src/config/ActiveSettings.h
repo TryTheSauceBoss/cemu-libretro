@@ -120,11 +120,12 @@ public:
 	static void EnableDumpRecompilerFunctions(bool state);
 	static void EnableDumpLibcurlRequests(bool state);
 
-	// hacks
+	// game specific hacks/workarounds
 	[[nodiscard]] static bool VPADDelayEnabled();
 	[[nodiscard]] static bool ShaderPreventInfiniteLoopsEnabled();
 	[[nodiscard]] static bool FlushGPUCacheOnSwap();
 	[[nodiscard]] static bool ForceSamplerRoundToPrecision();
+	[[nodiscard]] static bool AlphaTestBias();
 
 	static void SetLibretroCPUModeOverride(std::optional<CPUMode> mode);
 	static void SetLibretroPrecompiledShadersOverride(std::optional<PrecompiledShaderOption> opt);

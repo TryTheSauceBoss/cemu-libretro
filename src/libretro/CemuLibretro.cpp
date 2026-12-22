@@ -4209,7 +4209,7 @@ RETRO_API unsigned retro_api_version()
 RETRO_API void retro_get_system_info(struct retro_system_info* info)
 {
 	info->library_name = "Cemu";
-	info->library_version = "2.6-411-gb487cb70";
+	info->library_version = "2.6-439-gcf79c586";
 	info->need_fullpath = true;
 	// tmd: NUS/WUP dumps are a directory of .app files next to a title.tmd,
 	// and pointing the core at that title.tmd loads the title.
