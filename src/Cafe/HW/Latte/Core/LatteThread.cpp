@@ -584,6 +584,9 @@ void Latte_Start()
 	cemu_assert_debug(!sLatteThreadRunning);
 	sLatteThreadRunning = true;
 	sLatteThreadFinishedInit = false;
+	// a title that never sends loop constants keeps unbounded loops; the core can load one after a title that did
+	extern bool g_latteLoopConstSeen;
+	g_latteLoopConstSeen = false;
 	sLatteThreadAlive.store(true, std::memory_order_release);
 	sLatteThread = std::thread(Latte_ThreadEntry);
 	// wait until initialized
