@@ -36,6 +36,12 @@ What changed in the libretro core of this fork, newest first. Changes that come 
   - Batman: Arkham City no longer freezes for good after New Game ("Saving..."): occlusion queries that end while no host query runs are finished, and a query begun again before its result was written starts over.
   - Splinter Cell: Blacklist is no longer locked at 20 fps: occlusion query results reach the game while the GPU is idle, not only on the next vsync.
   - Games that use zlib with their own small allocator (Ninja Gaiden 3) no longer crash where the system's zlib is zlib-ng (some Linux distributions).
+  - Need for Speed: Most Wanted U's engine no longer pops and crackles when the car accelerates: `AXDecodeAdpcmData` is implemented (the game decodes its engine sound with it), the voice filters keep their history in full precision instead of 16 bits, looping ADPCM voices restart from their loop context, and the low pass filter no longer overflows its history.
+  - Streamout (transform feedback): `IT_STRMOUT_BUFFER_UPDATE` follows the packet (store the offset, then reset it, keep it, or load it from memory as `GX2SetStreamOutContext` does), streamout draws are never skipped while their pipeline compiles, and for games whose patch asks for it the streamout results are copied back to guest memory before the CPU can see the GPU move on.
+  - Injustice: Gods Among Us no longer hangs the GPU and its fighters are no longer stretched: loop constants (`IT_SET_LOOP_CONST`) are stored and each shader loop runs for its trip count instead of without a bound, the packet's streamout offset is used, and streamout offsets count DWORDs while the filled size in memory counts bytes. Shaders with loops are compiled again once.
+  - Watch Dogs no longer crashes in gameplay: streamout of indexed draws writes its outputs in index buffer order, as the GPU does, so the visibility results it reads back match its list.
+  - A uniform buffer whose size register is 0xFFFFFFFF no longer corrupts the buffer cache.
+  - Watch Dogs no longer crashes at boot when its archive thread polls before the request manager exists, and its GPU visibility jobs get their streamout results back.
   - Qualcomm's own Vulkan driver (not Turnip): Twilight Princess HD's minimap is no longer black, and draws Cars 3, Ninja Gaiden 3 and Disney Infinity 3.0 skipped are drawn again. The geometry shader that draws rectangles now declares the same `gl_PerVertex` as the vertex shaders and writes every input the pixel shader reads.
 
 ## November 2026

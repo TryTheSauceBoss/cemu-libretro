@@ -198,7 +198,9 @@ bool LatteBufferCache_syncGPUUniformBuffers(LatteDecompilerShader* shader, const
 			continue;
 		hasChange = true;
 		MPTR physicalAddr = LatteGPUState.contextRegister[uniformBufferRegOffset + i * 7 + 0];
-		uint32 uniformSize = LatteGPUState.contextRegister[uniformBufferRegOffset + i * 7 + 1] + 1;
+		// the register holds size-1, 0xFFFFFFFF (whole address space) would wrap to 0
+		const uint32 uniformSizeM1 = LatteGPUState.contextRegister[uniformBufferRegOffset + i * 7 + 1];
+		uint32 uniformSize = uniformSizeM1 == 0xFFFFFFFF ? 0xFFFFFFFF : uniformSizeM1 + 1;
 		if (physicalAddr == MPTR_NULL) [[unlikely]]
 		{
 			g_renderer->buffer_bindUniformBuffer(shaderType, i, 0, 0);
@@ -231,11 +233,21 @@ void LatteBufferCache_ProcessQueues()
 }
 
 // upload vertex and uniform buffers and update bindings
+// set when a draw bound vertex buffers of its own (streamout of an indexed draw, see
+// VulkanRenderer::draw_deindexVertexBuffersForStreamout): the next sync binds every vertex buffer again
+bool g_bufferCacheNodeMoved = false;
+
 void LatteBufferCache_Sync(uint32 maxVtxIndex, uint32 baseInstance, uint32 instanceCount, uint32 attribBufferDirtyMask, uint32 vsUniformBufferDirtyMask, uint32 psUniformBufferDirtyMask, uint32 gsUniformBufferDirtyMask, uint8& stageUniformModifiedMask, bool isIncremental)
 {
 	LatteFetchShader* parsedFetchShader = LatteSHRC_GetActiveFetchShader();
 	cemu_assert_debug(parsedFetchShader);
 	uint32 maxInstance = baseInstance + instanceCount - 1;
+
+	if (g_bufferCacheNodeMoved)
+	{
+		g_bufferCacheNodeMoved = false;
+		attribBufferDirtyMask = 0xFFFFFFFF;
+	}
 
 	// todo - vertex attribute offsets may eventually be allowed to change between incremental draws, we should set the attrib dirty bits in that case
 	if (isIncremental)

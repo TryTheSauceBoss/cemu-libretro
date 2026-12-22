@@ -606,6 +606,8 @@ private:
 	void streamout_begin() override;
 	void bufferCache_copyStreamoutToMainBuffer(uint32 srcOffset, uint32 dstOffset, uint32 size) override;
 	void streamout_rendererFinishDrawcall() override;
+	bool streamout_queueReadback(uint32 ringBufferOffset, MPTR physAddress, uint32 size) override;
+	void streamout_flushReadbacks() override;
 
 	// occlusion queries
 	LatteQueryObject* occlusionQuery_create() override;
@@ -645,6 +647,22 @@ private:
 	// transform feedback ringbuffer
 	VkBuffer m_xfbRingBuffer = VK_NULL_HANDLE;
 	VkDeviceMemory m_xfbRingBufferMemory = VK_NULL_HANDLE;
+	// streamout results copied back to guest memory (created on first use)
+	static const inline uint32 XFB_READBACK_SIZE = 16 * 1024 * 1024;
+	struct XfbReadback
+	{
+		uint32 bufferOffset;
+		MPTR physAddress;
+		uint32 size;
+	};
+	VkBuffer m_xfbReadbackBuffer = VK_NULL_HANDLE;
+	VkDeviceMemory m_xfbReadbackMemory = VK_NULL_HANDLE;
+	uint8* m_xfbReadbackPtr = nullptr;
+	bool m_xfbReadbackCoherent = true;
+	bool m_xfbReadbackFailed = false;
+	uint32 m_xfbReadbackWriteIndex = 0;
+	uint64 m_xfbReadbackCmdBufferId = 0;
+	std::vector<XfbReadback> m_xfbReadbacks;
 
 	// buffer cache (attributes, uniforms and streamout)
 	VkBuffer m_bufferCache = VK_NULL_HANDLE;
@@ -758,6 +776,8 @@ private:
 	bool m_submitOnIdle{}; // submit current buffer if Latte command processor goes into idle state (no more commands or waiting for externally signaled condition)
 
 	// drawcall handling
+	bool draw_streamoutWantsDeindex(Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType) const;
+	void draw_deindexVertexBuffersForStreamout(const void* hostIndices, Renderer::INDEX_TYPE hostIndexType, uint32 indexCount, uint32 baseVertex);
 	void draw_execute_first(uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR, Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType, const LatteDrawcallContext& drawcallContext);
 	void draw_execute_continued(uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR, Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType, const LatteDrawcallContext& drawcallContext);
 
@@ -780,6 +800,8 @@ private:
 			uint32 ringBufferOffset;
 		}buffer[LATTE_NUM_STREAMOUT_BUFFER];
 		sint32 verticesPerInstance;
+		uint32 baseVertex; // gl_VertexIndex and gl_InstanceIndex include these, the streamout position must not
+		uint32 baseInstance;
 	}m_streamoutState{};
 
 	struct

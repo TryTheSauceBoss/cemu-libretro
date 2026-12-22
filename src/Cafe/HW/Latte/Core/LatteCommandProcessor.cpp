@@ -295,29 +295,41 @@ LatteCMDPtr LatteCP_itStreamoutBufferUpdate(LatteCMDPtr cmd, uint32 nWords)
 	uint32 physicalAddressRead = LatteReadCMD();
 	uint32 ukn3 = LatteReadCMD();
 
+	// updateControl: bit 0 = store the current offset (BUFFER_FILLED_SIZE) to physicalAddressWrite,
+	// bits 1-2 = where the new offset comes from: 0 the fourth word of the packet (GX2 resets with 0, Injustice sends the
+	// position of each mesh in a shared buffer), 1 keep the internal offset, 2 load it from the address in the fourth word
+	// (GX2SetStreamOutContext restoring a context saved by GX2SaveStreamOutContext), 3 no change.
+	// The packet offset and VGT_STRMOUT_BUFFER_OFFSET count DWORDs; the filled size stored to and loaded from memory
+	// counts bytes (titles read it on the CPU to know how much the GPU wrote)
+	const bool storeOffset = (updateControl & 1) != 0;
 	uint32 mode = (updateControl >> 1) & 3;
 	uint32 soIndex = (updateControl >> 8) & 3;
+	uint32& bufferOffsetReg = LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_OFFSET_0 + 4 * soIndex];
 
-	if (mode == 0)
-	{
-		// reset pointer
-		MPTR virtualAddress = memory_physicalToVirtual(physicalAddressRead);
-		uint32 bufferOffset = 0;
-		LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_OFFSET_0 + 4 * soIndex] = bufferOffset;
-	}
-	else if (mode == 3)
+	if (storeOffset || mode == 3) // mode 3 without the store bit is not emitted by GX2, it was treated as a store before
 	{
 		// store current offset to memory
+		LatteStreamout_FlushReadbacks();
 		MPTR virtualAddress = memory_physicalToVirtual(physicalAddressWrite);
-		uint32 bufferOffset = LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_OFFSET_0 + 4 * soIndex];
-		memory_writeU32(virtualAddress + 0x00, bufferOffset);
+		memory_writeU32(virtualAddress + 0x00, bufferOffsetReg << 2);
 	}
-	else
+	if (mode == 0)
 	{
-		cemu_assert_unimplemented();
+		// offset from the packet
+		bufferOffsetReg = physicalAddressRead;
+	}
+	else if (mode == 2)
+	{
+		// continue where a saved context left off
+		MPTR virtualAddress = memory_physicalToVirtual(physicalAddressRead);
+		bufferOffsetReg = memory_readU32(virtualAddress) >> 2;
+		cemuLog_logOnce(LogType::Force, "Latte: streamout offset restored from memory (first: buffer {} offset {})", soIndex, bufferOffsetReg);
 	}
 	return cmd;
 }
+
+// set once the title sends loop constants (SQ_LOOP_CONST: trip count in bits 0-11); until then loops stay unbounded
+bool g_latteLoopConstSeen = false;
 
 template<uint32 registerBaseMode>
 void LatteCP_itSetRegistersGeneric_handleSpecialRanges(uint32 registerStartIndex, uint32 registerEndIndex)
@@ -482,6 +494,7 @@ LatteCMDPtr LatteCP_itWaitRegMem(LatteCMDPtr cmd, uint32 nWords)
 	uint32 word3 = LatteReadCMD();
 	uint32 word4 = LatteReadCMD();
 	uint32 word5 = LatteReadCMD();
+	LatteStreamout_FlushReadbacks(); // the CPU may be waiting for streamout results before it writes the value
 
 	uint32 compareOp = (word0) & 7;
 	uint32 physAddr = word1 & ~3;
@@ -599,6 +612,7 @@ LatteCMDPtr LatteCP_itMemWrite(LatteCMDPtr cmd, uint32 nWords)
 		cemuLog_log(LogType::Force, "GPU: Invalid itMemWrite to null pointer");
 		return cmd;
 	}
+	LatteStreamout_FlushReadbacks();
 	uint32be* memPtr = (uint32be*)memory_getPointerFromPhysicalOffset(valuePhysAddr);
 
 	if (word1 == 0x40000)
@@ -635,6 +649,7 @@ LatteCMDPtr LatteCP_itEventWriteEOP(LatteCMDPtr cmd, uint32 nWords)
 	uint32 word4 = LatteReadCMD(); // value high bits
 
 	cemu_assert_debug(word2 == 0x40000000 || word2 == 0x42000000);
+	LatteStreamout_FlushReadbacks();
 
 	if (word0 == 0x504 && (word2&0x40000000)) // todo - figure out the flags
 	{
@@ -661,6 +676,7 @@ LatteCMDPtr LatteCP_itMemSemaphore(LatteCMDPtr cmd, uint32 nWords)
 	uint32 semaphoreControl = LatteReadCMD();
 	uint8 SEM_SIGNAL = (semaphoreControl >> 29) & 7;
 
+	LatteStreamout_FlushReadbacks();
 	std::atomic<uint64le>* semaphoreData = _rawPtrToAtomic((uint64le*)memory_getPointerFromPhysicalOffset(semaphorePhysicalAddress));
 	static_assert(sizeof(std::atomic<uint64le>) == sizeof(uint64le));
 
@@ -793,6 +809,7 @@ LatteCMDPtr LatteCP_itDrawIndexAuto(LatteCMDPtr cmd, uint32 nWords, DrawPassCont
 		uint32 vsProgramCode = ((LatteGPUState.contextRegister[mmSQ_PGM_START_ES] & 0xFFFFFF) << 8);
 		uint32 vsProgramSize = LatteGPUState.contextRegister[mmSQ_PGM_START_ES + 1] << 3;
 		cemuLog_logDebug(LogType::Force, "Compute {} {:08x} {:08x} (unsupported)", count, vsProgramCode, vsProgramSize);
+		cemuLog_logOnce(LogType::Force, "Latte: compute drawcalls are not supported, skipped (first: count {} program {:08x} size {})", count, vsProgramCode, vsProgramSize);
 	}
 	else
 	{
@@ -895,6 +912,7 @@ LatteCMDPtr LatteCP_itHLEBottomOfPipeCB(LatteCMDPtr cmd, uint32 nWords)
 	uint32 timestampHigh = (uint32)LatteReadCMD();
 	uint32 timestampLow = (uint32)LatteReadCMD();
 	uint64 timestamp = ((uint64)timestampHigh << 32ULL) | (uint64)timestampLow;
+	LatteStreamout_FlushReadbacks();
 	// write timestamp
 	*(uint32*)memory_getPointerFromPhysicalOffset(timestampMPTR) = _swapEndianU32((uint32)(timestamp >> 32));
 	*(uint32*)memory_getPointerFromPhysicalOffset(timestampMPTR + 4) = _swapEndianU32((uint32)timestamp);
@@ -1287,7 +1305,8 @@ void LatteCP_processCommandBuffer(DrawPassContext& drawPassCtx)
 				break;
 				case IT_SET_LOOP_CONST:
 				{
-					// todo
+					LatteCP_itSetRegistersGeneric<LATTE_REG_BASE_LOOP_CONST>(cmdData, nWords);
+					g_latteLoopConstSeen = true;
 				}
 				break;
 				case IT_SURFACE_SYNC:
@@ -1470,6 +1489,7 @@ void LatteCP_processCommandBuffer(DrawPassContext& drawPassCtx)
 				{
 					LatteTextureReadback_UpdateFinishedTransfers(true);
 					LatteQuery_UpdateFinishedQueriesForceFinishAll();
+					LatteStreamout_FlushReadbacks();
 					break;
 				}
 				default:
@@ -1722,7 +1742,8 @@ void LatteCP_ProcessRingbuffer()
 			}
 			case IT_SET_LOOP_CONST:
 			{
-				// todo
+				LatteCP_itSetRegistersGeneric<LATTE_REG_BASE_LOOP_CONST>(cmd, nWords);
+				g_latteLoopConstSeen = true;
 				break;
 			}
 			case IT_SET_PREDICATION:
@@ -1808,6 +1829,7 @@ void LatteCP_ProcessRingbuffer()
 				//LatteCP_skipWords<LatteCP_readU32Deprc>(nWords);
 				LatteTextureReadback_UpdateFinishedTransfers(true);
 				LatteQuery_UpdateFinishedQueriesForceFinishAll();
+				LatteStreamout_FlushReadbacks();
 				break;
 			}
 			default:

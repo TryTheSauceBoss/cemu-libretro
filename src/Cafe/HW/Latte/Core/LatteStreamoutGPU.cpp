@@ -43,6 +43,34 @@ void LatteStreamout_InitCache()
 }
 
 bool _transformFeedbackIsActive = false;
+
+static bool s_streamoutReadbackByPatch = false;
+bool g_streamoutReadbackPending = false;
+
+void LatteStreamout_EnableReadback()
+{
+	s_streamoutReadbackByPatch = true;
+}
+
+// On for titles whose patch asks for it (RPLLoader title fixes): copying every streamout result back costs a GPU wait.
+// From Fractal (dfdx047/Fractal 8b69778e), where a tuning switch can also force it
+static bool LatteStreamout_ReadbackEnabled()
+{
+	static bool s_logged = false;
+	const bool enabled = s_streamoutReadbackByPatch;
+	if (!s_logged)
+	{
+		s_logged = true;
+		cemuLog_log(LogType::Force, "Latte: streamout results are copied back to guest memory: {}", enabled ? "yes" : "no");
+	}
+	return enabled;
+}
+
+void LatteStreamout_FlushReadbacksSlow()
+{
+	g_streamoutReadbackPending = false;
+	g_renderer->streamout_flushReadbacks();
+}
 struct
 {
 	uint32 vertexCount;
@@ -124,7 +152,7 @@ void LatteStreamout_PrepareDrawcall(uint32 count, uint32 instanceCount)
 		}
 		uint32 bufferBaseMPTR = LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_BASE_0 + i * 4] << 8;
 		uint32 bufferSize = LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_SIZE_0 + i * 4] << 2;
-		uint32 bufferOffset = LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_OFFSET_0 + i * 4];
+		uint32 bufferOffset = LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_OFFSET_0 + i * 4] << 2; // the register counts DWORDs
 		uint32 streamoutWriteSize = LatteStreamout_getBufferWriteRangeSize(i);
 		uint32 rangeAddr = bufferBaseMPTR + bufferOffset;
 		sint32 ringBufferOffset = LatteStreamout_allocateGPURingbufferMem(streamoutWriteSize); // allocate memory for the entire streamout write
@@ -158,9 +186,14 @@ void LatteStreamout_FinishDrawcall(bool useDirectMemoryMode)
 					g_renderer->bufferCache_copyStreamoutToMainBuffer(activeStreamoutOperation.streamoutBufferWrite[i].ringBufferOffset, activeStreamoutOperation.streamoutBufferWrite[i].rangeAddr, activeStreamoutOperation.streamoutBufferWrite[i].rangeSize);
 				else
 					LatteBufferCache_copyStreamoutDataToCache(activeStreamoutOperation.streamoutBufferWrite[i].rangeAddr, activeStreamoutOperation.streamoutBufferWrite[i].rangeSize, activeStreamoutOperation.streamoutBufferWrite[i].ringBufferOffset);
+				if (LatteStreamout_ReadbackEnabled())
+				{
+					if (g_renderer->streamout_queueReadback(activeStreamoutOperation.streamoutBufferWrite[i].ringBufferOffset, activeStreamoutOperation.streamoutBufferWrite[i].rangeAddr, activeStreamoutOperation.streamoutBufferWrite[i].rangeSize))
+						g_streamoutReadbackPending = true;
+				}
 			}
 			// advance streamout offset
-			uint32 newOffset = LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_OFFSET_0 + i * 4] + activeStreamoutOperation.streamoutBufferWrite[i].rangeSize;
+			uint32 newOffset = LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_OFFSET_0 + i * 4] + (activeStreamoutOperation.streamoutBufferWrite[i].rangeSize >> 2);
 			LatteGPUState.contextRegister[mmVGT_STRMOUT_BUFFER_OFFSET_0 + i * 4] = newOffset;
 		}
 		g_renderer->streamout_rendererFinishDrawcall();
