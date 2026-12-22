@@ -1623,11 +1623,10 @@ namespace coreinit
 	// it is - and what it is waiting on - is the whole question.
 	static void __OSLogActivePPCThreads(const char* reason)
 	{
-		cemuLog_log(LogType::Force, "PPC threads ({}), {} active:", reason, activeThreadCount);
-		for (sint32 i = 0; i < activeThreadCount; i++)
+		cemuLog_log(LogType::Force, "PPC threads ({}), {} active:", reason, s_activeThreads.size());
+		for (OSThread_t* thread : s_activeThreads)
 		{
-			MPTR threadMPTR = activeThread[i];
-			OSThread_t* thread = (OSThread_t*)memory_getPointerFromVirtualOffset(threadMPTR);
+			const MPTR threadMPTR = memory_getVirtualOffsetFromPointer(thread);
 			const char* state = "UNDEFINED";
 			if (thread->suspendCounter != 0)
 				state = "SUSPENDED";
