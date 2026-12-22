@@ -4,6 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Amiibo can be picked with **Quick Menu → Disc Control → Load New Disc** again, the way they were tapped in amiibo Festival before; taking it out had left only the core options. `.bin` is a supported extension again for this.
 - Fixed games no longer starting after the merge of upstream `cf79c586` (RetroArch froze after a game was picked): upstream's own renderer setup now sets the shader stages GPU barriers wait on and whether the GPU has geometry shaders, and the core's setup for RetroArch's device did not, so every barrier was built without its shader stages. It sets both now, as upstream's does.
 - Merged upstream Cemu up to `cf79c586` (version 2.6-439-gcf79c586). For someone using the core: Bayonetta 2 no longer stops when it mixes audio to the remote speakers (`AXSetVoiceDeviceMix` handles them), more AX mix functions, sound accuracy fixes, recompiler instruction and invalidation fixes, BC1 readback, workarounds for Tekken Tag Tournament 2, fetch shader invalidation, colour buffers with an invalid format masked out, and the RECTS fallback for GPUs without geometry shaders. Upstream's own `AXDecodeAdpcmData` replaces the one ported from Fractal; Fractal's filter history and loop fixes stay.
 - Each game remembers the amiibo it was last tapped with (`system/Cemu/amiibo_last.txt`): when the game starts it is the selected amiibo again, ready for Tap Amiibo or its button, without picking it again. It is not tapped by itself.
