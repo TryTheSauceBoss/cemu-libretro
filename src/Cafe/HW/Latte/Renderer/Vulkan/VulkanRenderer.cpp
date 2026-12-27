@@ -229,6 +229,9 @@ void VulkanRenderer::DetermineVendor()
 	m_minMaxReturnsNaN = properties.properties.vendorID == 0x5143;
 	// the Qualcomm shader compiler crashes on dynamically indexed GPR arrays (from Fractal)
 	m_relativeWriteSwitch = properties.properties.vendorID == 0x5143;
+	// occlusion query results and depth clears go through workarounds on the stock Qualcomm driver (from WatermelonU)
+	m_isQualcommProprietary = driverId == VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
+	m_occlusionQueries.readResultsOnHost = m_isQualcommProprietary;
 
 	cemuLog_log(LogType::Force, "Using GPU: {}", properties.properties.deviceName);
 
@@ -2570,6 +2573,7 @@ bool VulkanRenderer::ImguiBegin(bool mainWindow)
 
 	draw_endRenderPass();
 	m_state.currentPipeline = VK_NULL_HANDLE;
+	m_state.feedbackLoopImageAspect = 0xFFFFFFFF;
 
 	ImGui_ImplVulkan_CreateFontsTexture(m_state.currentCommandBuffer);
 	ImGui_ImplVulkan_NewFrame(m_state.currentCommandBuffer, chainInfo.m_swapchainFramebuffers[chainInfo.swapchainImageIndex], chainInfo.getExtent());
@@ -4155,6 +4159,7 @@ void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutpu
 
 	vkCmdBindPipeline(m_state.currentCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 	m_state.currentPipeline = pipeline;
+	m_state.feedbackLoopImageAspect = 0xFFFFFFFF;
 
 	auto outputUniforms = shader->FillUniformBlockBuffer(*texView, {imageWidth, imageHeight}, padView);
 
@@ -4397,6 +4402,8 @@ void VulkanRenderer::texture_clearColorSlice(LatteTexture* hostTexture, sint32 s
 void VulkanRenderer::texture_clearDepthSlice(LatteTexture* hostTexture, uint32 sliceIndex, sint32 mipIndex, bool clearDepth, bool clearStencil, float depthValue, uint32 stencilValue)
 {
 	draw_endRenderPass(); // vkCmdClearDepthStencilImage must not be inside renderpass
+	if (m_isQualcommProprietary)
+		Flush(false);
 
 	auto vkTexture = (LatteTextureVk*)hostTexture;
 

@@ -528,6 +528,7 @@ private:
 		bool disableMultithreadedCompilation{ false }; // for old nvidia drivers
 
 	}m_featureControl{};
+	bool m_isQualcommProprietary{false}; // the stock Adreno driver (not Turnip)
 	static bool CheckDeviceExtensionSupport(const VkPhysicalDevice device, FeatureControl& info);
 	static std::vector<const char*> CheckInstanceExtensionSupport(FeatureControl& info);
 
@@ -828,6 +829,7 @@ private:
 		VkBuffer bufferQueryResults;
 		VkDeviceMemory memoryQueryResults;
 		uint64* ptrQueryResults;
+		bool readResultsOnHost{false}; // the stock Qualcomm driver: results read with vkGetQueryPoolResults, not copied to the buffer
 		std::vector<uint16> list_availableQueryIndices;
 	}m_occlusionQueries;
 

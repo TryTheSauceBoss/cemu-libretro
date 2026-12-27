@@ -9,6 +9,7 @@
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
 #include "Cafe/HW/Espresso/Debugger/Debugger.h"
 #include "Cafe/GraphicPack/GraphicPack2.h"
+#include "Cafe/GamePatch.h"
 #include "util/ChunkedHeap/ChunkedHeap.h"
 
 #include "util/crypto/crc32.h"
@@ -1895,6 +1896,7 @@ void RPLLoader_Link()
 		module->isLinked = true; // mark as linked
 		RPLLoader_ApplyTitleFixes(module);
 		GraphicPack2::NotifyModuleLoaded(module);
+		GamePatch_NotifyModuleLoaded(module);
 		g_debuggerDispatcher.NotifyModuleLoaded(module);
 	}
 }
