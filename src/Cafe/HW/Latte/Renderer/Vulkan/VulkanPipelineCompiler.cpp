@@ -644,6 +644,11 @@ void PipelineCompiler::InitBlendState(const LatteContextRegister& latteRegister,
 	const Latte::LATTE_CB_COLOR_CONTROL& colorControlReg = latteRegister.CB_COLOR_CONTROL;
 	uint32 blendEnableMask = colorControlReg.get_BLEND_MASK();
 	uint32 renderTargetMask = latteRegister.CB_TARGET_MASK.get_MASK();
+	// color attachments the pixel shader neither exports nor writes with zero are not written
+	uint8 pixelOutputMask = pipelineInfo->pixelShader ? (pipelineInfo->pixelShader->pixelColorOutputMask | pipelineInfo->pixelShader->pixelColorZeroMask) : 0;
+	// with color output disabled only depth and stencil are written
+	if (colorControlReg.get_SPECIAL_OP() == Latte::LATTE_CB_COLOR_CONTROL::E_SPECIALOP::DISABLE)
+		pixelOutputMask = 0;
 
 	usesBlendConstants = false;
 
@@ -664,6 +669,8 @@ void PipelineCompiler::InitBlendState(const LatteContextRegister& latteRegister,
 		const auto& blendControlReg = latteRegister.CB_BLENDN_CONTROL[i];
 
 		entry.colorWriteMask = (renderTargetMask >> (i * 4)) & 0xF;
+		if ((pixelOutputMask & (1 << i)) == 0)
+			entry.colorWriteMask = 0;
 		entry.colorBlendOp = GetVkBlendOp(blendControlReg.get_COLOR_COMB_FCN());
 		entry.srcColorBlendFactor = GetVkBlendFactor(blendControlReg.get_COLOR_SRCBLEND());
 		entry.dstColorBlendFactor = GetVkBlendFactor(blendControlReg.get_COLOR_DSTBLEND());
