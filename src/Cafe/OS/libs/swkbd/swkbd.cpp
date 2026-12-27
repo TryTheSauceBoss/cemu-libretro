@@ -74,6 +74,7 @@ typedef struct
 	// big endian version of the string buffer (converted whenever GetInputFormString is called)
 	uint16be formStringBufferBE[SWKBD_FORM_STRING_MAX_LENGTH];
 	bool isActive; // set when SwkbdAppearInputForm() is called
+	bool isDisappearing;
 	//bool isDisplayed; // set when keyboard is rendering
 	bool decideButtonWasPressed; // set to false when keyboard appears, and set to true when enter is pressed. Remains on true after the keyboard is disappeared (todo: Investigate how this really works)
 	// keyboard only mode (no input form)
@@ -106,6 +107,8 @@ uint32 SwkbdGetStateKeyboard()
 	uint32 r = SWKBD_STATE_BLANK;
 	if( swkbdInternalState->isActive )
 		r = SWKBD_STATE_DISPLAYED;
+	else if( swkbdInternalState->isDisappearing )
+		r = SWKBD_STATE_DISAPPEARING;
 	return r;
 }
 
@@ -114,6 +117,8 @@ uint32 SwkbdGetStateInputForm()
 	uint32 r = SWKBD_STATE_BLANK;
 	if( swkbdInternalState->isActive )
 		r = SWKBD_STATE_DISPLAYED;
+	else if( swkbdInternalState->isDisappearing )
+		r = SWKBD_STATE_DISAPPEARING;
 	return r;
 }
 
@@ -245,6 +250,7 @@ uint32 SwkbdAppearKeyboard(const SwkbdKeyboardArg_t* keyboardArg)
 uint32 SwkbdDisappearInputForm()
 {
 	debug_printf("SwkbdDisappearInputForm__3RplFv\n");
+	swkbdInternalState->isDisappearing = swkbdInternalState->isActive;
 	swkbdInternalState->isActive = false;
 	return 1;
 }
@@ -252,6 +258,7 @@ uint32 SwkbdDisappearInputForm()
 uint32 SwkbdDisappearKeyboard()
 {
 	debug_printf("SwkbdDisappearKeyboard__3RplFv\n");
+	swkbdInternalState->isDisappearing = swkbdInternalState->isActive;
 	swkbdInternalState->isActive = false;
 	return 1;
 }
@@ -391,7 +398,7 @@ void SwkbdCalcSubThreadPredict()
 
 void SwkbdCalc(void* controllerInfo)
 {
-	// no op for now
+	swkbdInternalState->isDisappearing = false;
 }
 
 void swkbd_keyInput(uint32 keyCode);

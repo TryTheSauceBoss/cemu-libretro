@@ -4,6 +4,15 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Fixes ported from WatermelonU (SapphireRhodonite/Cemu):
+  - The core no longer starts with a broken memory layout on a device where the 8 GB address space reservation fails.
+  - Game fixes: Watch Dogs (loading race), Bayonetta (job queue race at boot), Sonic Lost World (list race), Luv Me Buddies Wonderland (TV buffer size), Wii Fit U (second pointer read). Each applies only to its own game.
+  - ZombiU gets past its boot screen with its update installed: a folder made of the base game and the update is listed in name order, as on the console.
+  - A game reading an occlusion query right after it ends waits for the GPU instead of getting "not ready" (ZombiU's lens flares).
+  - PowerPC `sync`, `isync` and `eieio` are real memory barriers in the ARM recompiler.
+  - Video (H.264) picks up again after a decode error without waiting for the next keyframe, and no empty frame is handed to the game.
+  - The software keyboard reports that it is closing for a frame, as games expect.
+  - Stock Adreno driver: occlusion query results are read from the driver directly, and depth clears are submitted first.
 - Amiibo can be picked with **Quick Menu → Disc Control → Load New Disc** again, the way they were tapped in amiibo Festival before; taking it out had left only the core options. `.bin` is a supported extension again for this.
 - Fixed games no longer starting after the merge of upstream `cf79c586` (RetroArch froze after a game was picked): upstream's own renderer setup now sets the shader stages GPU barriers wait on and whether the GPU has geometry shaders, and the core's setup for RetroArch's device did not, so every barrier was built without its shader stages. It sets both now, as upstream's does.
 - Merged upstream Cemu up to `cf79c586` (version 2.6-439-gcf79c586). For someone using the core: Bayonetta 2 no longer stops when it mixes audio to the remote speakers (`AXSetVoiceDeviceMix` handles them), more AX mix functions, sound accuracy fixes, recompiler instruction and invalidation fixes, BC1 readback, workarounds for Tekken Tag Tournament 2, fetch shader invalidation, colour buffers with an invalid format masked out, and the RECTS fallback for GPUs without geometry shaders. Upstream's own `AXDecodeAdpcmData` replaces the one ported from Fractal; Fractal's filter history and loop fixes stay.
