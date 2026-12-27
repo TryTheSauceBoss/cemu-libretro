@@ -4,6 +4,15 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Fixes from other Cemu Android forks (Cidemu, Cemu Plus, HamzaDevz, Cemu-CRF, xerootg):
+  - Alpha to mask is supported (GX2SetAlphaToMask), for foliage and fences drawn with it.
+  - Color targets a pixel shader doesn't write are written with zero instead of keeping the last frame (Need for Speed: Most Wanted U's glowing foliage), and nothing is written to color while the game has color output turned off.
+  - Vulkan descriptor sets come from more pools when one is full, and sets unused for a while are released (Need for Speed: Most Wanted U and LEGO City Undercover stopped with "Failed to allocate descriptor sets").
+  - Decoded index data is kept across frames, and a full index cache is scanned at most once per frame.
+  - A texture whose data is outside mapped memory is cleared instead of crashing the core (Sonic Lost World leaving the title screen).
+  - A fetch shader with an attribute format Cemu doesn't decode no longer stops the core (BotW shader caches).
+  - A pipeline whose shader failed to compile is skipped instead of being created with no shader.
+  - DCFlushRange and the other DC*Range calls are memory barriers on ARM.
 - Fixes ported from WatermelonU (SapphireRhodonite/Cemu):
   - The core no longer starts with a broken memory layout on a device where the 8 GB address space reservation fails.
   - Game fixes: Watch Dogs (loading race), Bayonetta (job queue race at boot), Sonic Lost World (list race), Luv Me Buddies Wonderland (TV buffer size), Wii Fit U (second pointer read). Each applies only to its own game.
