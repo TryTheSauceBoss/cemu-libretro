@@ -11,6 +11,7 @@
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
 
 #include "util/helpers/Semaphore.h"
+#include <thread>
 #include "util/helpers/ConcurrentQueue.h"
 #include "util/Fiber/Fiber.h"
 
@@ -210,6 +211,111 @@ namespace coreinit
 	{
 		if (coreIndex < 3)
 			__currentCoreThread[coreIndex] = thread;
+	}
+
+	// ------------------------------------------------------------------
+	// Save states (ported from afeimod/Cemu-AZ, reworked for the core)
+	// ------------------------------------------------------------------
+
+	// The scheduler idle loops schedule no emulated thread and run no system
+	// event (AX, alarms, NFP) while a save state is taken or loaded
+	static std::atomic<bool> sSavestateHold{ false };
+
+	void SavestateSetSchedulerHold(bool hold)
+	{
+		sSavestateHold.store(hold, std::memory_order_release);
+	}
+
+	static bool _SavestateCanSuspend(OSThread_t* thread)
+	{
+		return thread->state != OSThread_t::THREAD_STATE::STATE_NONE && thread->state != OSThread_t::THREAD_STATE::STATE_MORIBUND;
+	}
+
+	// Suspends every active thread once, from a host thread. A running thread
+	// stays running until its timeslice ends; SavestateAllThreadsStored says
+	// when all have stopped. The suspend count is part of the state taken, so
+	// SavestateResumeAllThreads after a load resumes the same threads
+	void SavestateSuspendAllThreads()
+	{
+		__OSLockScheduler();
+		for (OSThread_t* thread : s_activeThreads)
+		{
+			if (_SavestateCanSuspend(thread))
+				__OSSuspendThreadNolock(thread);
+		}
+		__OSUnlockScheduler();
+	}
+
+	void SavestateResumeAllThreads()
+	{
+		__OSLockScheduler();
+		for (OSThread_t* thread : std::vector<OSThread_t*>(s_activeThreads))
+		{
+			if (_SavestateCanSuspend(thread) && thread->suspendCounter > 0)
+				__OSResumeThreadInternal(thread, 1);
+		}
+		__OSUnlockScheduler();
+	}
+
+	// true once no emulated thread is on a core: each one has stored its
+	// registers in its OSThread
+	bool SavestateAllThreadsStored()
+	{
+		__OSLockScheduler();
+		bool stored = true;
+		for (OSThread_t* thread : s_activeThreads)
+		{
+			if (thread->state == OSThread_t::THREAD_STATE::STATE_RUNNING)
+			{
+				stored = false;
+				break;
+			}
+		}
+		__OSUnlockScheduler();
+		return stored;
+	}
+
+	// After a load: the active thread list, the host fibers and the run queues
+	// are rebuilt from the threads in the loaded memory. Every thread gets a
+	// new fiber, which starts at the registers stored in its OSThread - a
+	// thread that was waiting in an OS call when the state was taken makes the
+	// call again - instead of continuing on the old fiber's stack, which
+	// belongs to the moment before the load. Runs with all cores idle
+	// (scheduler hold) and every thread suspended
+	void SavestateRebuildSchedulerAfterLoad()
+	{
+		__OSLockScheduler();
+		std::vector<OSThread_t*> loadedThreads;
+		OSThread_t* threadItr = g_activeThreadQueue->head.GetPtr();
+		while (threadItr && loadedThreads.size() < 1024)
+		{
+			if (!threadItr->IsValidMagic())
+				break;
+			loadedThreads.emplace_back(threadItr);
+			threadItr = threadItr->activeThreadChain.next.GetPtr();
+		}
+		std::vector<OSThread_t*> withFiber;
+		for (auto& it : s_threadToFiber)
+			withFiber.emplace_back(it.first);
+		for (OSThread_t* thread : withFiber)
+			__OSDeleteHostThread(thread);
+		s_activeThreads = loadedThreads;
+		for (OSThread_t* thread : loadedThreads)
+			__OSCreateHostThread(thread);
+		for (sint32 i = 0; i < PPC_CORE_COUNT; i++)
+		{
+			g_coreRunQueue.GetPtr()[i].head = nullptr;
+			g_coreRunQueue.GetPtr()[i].tail = nullptr;
+			g_coreRunQueueThreadCount[i].reset();
+		}
+		for (OSThread_t* thread : loadedThreads)
+		{
+			for (sint32 i = 0; i < PPC_CORE_COUNT; i++)
+				thread->currentRunQueue[i] = nullptr;
+		}
+		for (OSThread_t* thread : loadedThreads)
+			__OSAddReadyThreadToRunQueue(thread);
+		__OSUnlockScheduler();
 	}
 
 	OSThread_t* OSGetCurrentThread()
@@ -1295,6 +1401,8 @@ namespace coreinit
 
 	void __OSCheckSystemEvents()
 	{
+		if (sSavestateHold.load(std::memory_order_acquire))
+			return;
 		sSchedulerSystemEventCount.fetch_add(1, std::memory_order_relaxed);
 		// AX update
 		sSchedulerSystemEventStage.store(1, std::memory_order_relaxed);
@@ -1324,6 +1432,14 @@ namespace coreinit
 			// guest fiber is on the stack - so it is where a core waits out a
 			// frame the frontend has not asked for.
 			::libretro_frame_window_wait();
+			// a save state is being taken or loaded: no thread is scheduled
+			if (sSavestateHold.load(std::memory_order_acquire))
+			{
+				if (!sSchedulerActive.load(std::memory_order::relaxed))
+					Fiber::Switch(*t_schedulerFiber); // switch back to original thread to exit
+				std::this_thread::sleep_for(std::chrono::microseconds(200));
+				continue;
+			}
 			sSchedulerIdleLoopCount[t_assignedCoreIndex].fetch_add(1, std::memory_order_relaxed);
 			sSchedulerHeartbeat[t_assignedCoreIndex].fetch_add(1, std::memory_order_relaxed);
 			if (!g_coreRunQueueThreadCount[coreIndex].isZero()) // avoid hammering the lock on the main core if there is no runable thread

@@ -83,6 +83,102 @@ namespace snd_core
             __AXVoicesPerPriority[i].clear();
     }
 
+	// defined in ax_ist.cpp
+	extern MPTR __AXFrameCallback;
+	extern MPTR __AXAppFrameCallback[AX_APP_FRAME_CALLBACK_MAX];
+	extern MPTR __AXDeviceFinalMixCallback[AX_DEV_COUNT];
+
+	void SavestateCaptureHostState(std::vector<uint8>& out)
+	{
+		auto appendU16 = [&out](uint16 v) { out.push_back((uint8)v); out.push_back((uint8)(v >> 8)); };
+		auto appendU32 = [&out](uint32 v) { for (uint32 i = 0; i < 4; ++i) out.push_back((uint8)(v >> (i * 8))); };
+		if (!__AXVPBArrayPtr)
+		{
+			appendU32(0);
+			return;
+		}
+		__AXVoiceListSpinlock.lock();
+		appendU32((uint32)AX_MAX_VOICES);
+		appendU32((uint32)__AXFreeVoices.size());
+		for (AXVPB* vpb : __AXFreeVoices)
+			appendU16((uint16)GetVoiceIndex(vpb));
+		for (uint32 p = 0; p < AX_PRIORITY_MAX; ++p)
+		{
+			appendU32((uint32)__AXVoicesPerPriority[p].size());
+			for (AXVPB* vpb : __AXVoicesPerPriority[p])
+				appendU16((uint16)GetVoiceIndex(vpb));
+		}
+		__AXVoiceListSpinlock.unlock();
+		appendU32(__AXFrameCallback);
+		for (uint32 i = 0; i < AX_APP_FRAME_CALLBACK_MAX; ++i)
+			appendU32(__AXAppFrameCallback[i]);
+		for (uint32 i = 0; i < AX_DEV_COUNT; ++i)
+			appendU32(__AXDeviceFinalMixCallback[i]);
+	}
+
+	bool SavestateRestoreHostState(const uint8*& p, const uint8* end)
+	{
+		auto readU16 = [&p, end](uint16& v) -> bool { if ((size_t)(end - p) < 2) return false; v = (uint16)(p[0] | (p[1] << 8)); p += 2; return true; };
+		auto readU32 = [&p, end](uint32& v) -> bool { if ((size_t)(end - p) < 4) return false; v = 0; for (uint32 i = 0; i < 4; ++i) v |= (uint32)p[i] << (i * 8); p += 4; return true; };
+		uint32 numVoices = 0;
+		if (!readU32(numVoices))
+			return false;
+		if (numVoices == 0 || !__AXVPBArrayPtr)
+			return numVoices == 0;
+		if (numVoices != (uint32)AX_MAX_VOICES)
+			return false;
+		// read everything first, so a bad state leaves the lists as they are
+		std::vector<uint16> freeList;
+		std::vector<uint16> perPriority[AX_PRIORITY_MAX];
+		uint32 count = 0;
+		if (!readU32(count) || count > (uint32)AX_MAX_VOICES)
+			return false;
+		for (uint32 i = 0; i < count; ++i)
+		{
+			uint16 index = 0;
+			if (!readU16(index) || index >= AX_MAX_VOICES)
+				return false;
+			freeList.push_back(index);
+		}
+		for (uint32 prio = 0; prio < AX_PRIORITY_MAX; ++prio)
+		{
+			if (!readU32(count) || count > (uint32)AX_MAX_VOICES)
+				return false;
+			for (uint32 i = 0; i < count; ++i)
+			{
+				uint16 index = 0;
+				if (!readU16(index) || index >= AX_MAX_VOICES)
+					return false;
+				perPriority[prio].push_back(index);
+			}
+		}
+		uint32 frameCallback = 0;
+		uint32 appCallbacks[AX_APP_FRAME_CALLBACK_MAX];
+		uint32 finalMixCallbacks[AX_DEV_COUNT];
+		if (!readU32(frameCallback))
+			return false;
+		for (uint32 i = 0; i < AX_APP_FRAME_CALLBACK_MAX; ++i)
+			if (!readU32(appCallbacks[i]))
+				return false;
+		for (uint32 i = 0; i < AX_DEV_COUNT; ++i)
+			if (!readU32(finalMixCallbacks[i]))
+				return false;
+		__AXVoiceListSpinlock.lock();
+		AXVoiceList_Reset();
+		for (uint16 index : freeList)
+			__AXFreeVoices.push_back(__AXVPBArrayPtr + index);
+		for (uint32 prio = 0; prio < AX_PRIORITY_MAX; ++prio)
+			for (uint16 index : perPriority[prio])
+				__AXVoicesPerPriority[prio].push_back(__AXVPBArrayPtr + index);
+		__AXVoiceListSpinlock.unlock();
+		__AXFrameCallback = frameCallback;
+		for (uint32 i = 0; i < AX_APP_FRAME_CALLBACK_MAX; ++i)
+			__AXAppFrameCallback[i] = appCallbacks[i];
+		for (uint32 i = 0; i < AX_DEV_COUNT; ++i)
+			__AXDeviceFinalMixCallback[i] = finalMixCallbacks[i];
+		return true;
+	}
+
 	CafeStaticVar<AXVPBInternal_t, AX_MAX_VOICES> _buffer__AXVPBInternalVoiceArray{g_sndStaticData};
 	AXVPBInternal_t* __AXVPBInternalVoiceArray;
 

@@ -23,6 +23,7 @@
 #include "config/NetworkSettings.h"
 
 #include "Cafe/CafeSystem.h"
+#include "Cafe/Savestate/SaveState.h"
 #include "Cafe/IOSU/legacy/iosu_act.h"
 #include "Cafe/HW/Espresso/PPCState.h"
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
@@ -7137,6 +7138,16 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 	if (!game || !game->path)
 		return false;
 
+	// Save states: their size is known only once one is taken (they are
+	// compressed), they exist only once the title runs, and they are this
+	// build's and this machine's
+	if (environ_cb)
+	{
+		uint64_t quirks = RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE | RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE |
+			RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT;
+		environ_cb(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &quirks);
+	}
+
 	// .bin is among the extensions only so Disc Control's file browser lists
 	// amiibo; one loaded as the game is not a game.
 	{
@@ -8659,8 +8670,13 @@ static void libretro_finish_run(std::chrono::steady_clock::time_point start,
 	}
 }
 
+// retro_run calls so far: a save state taken for retro_serialize_size is
+// the one retro_serialize hands over if no frame ran in between
+static uint64_t s_retro_run_count = 0;
+
 RETRO_API void retro_run()
 {
+	s_retro_run_count++;
 	if (s_ppc_process_exited.exchange(false, std::memory_order_acq_rel) && environ_cb)
 	{
 		cemuLog_log(LogType::Force, "[Libretro] emulated process exited, asking the frontend to shut down");
@@ -9108,22 +9124,89 @@ RETRO_API void retro_run()
 }
 
 // ============================================================================
-// Save states (not supported yet)
+// Save states (Cafe/Savestate/SaveState.cpp)
 // ============================================================================
+//
+// A state is the title's whole emulated memory, compressed: there is no size
+// to give before it is taken. So retro_serialize_size takes it (the frontend
+// asks for the size right before it asks for the state, and the core says its
+// size varies - RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE), and
+// retro_serialize hands over that one unless a frame ran in between.
+//
+// Taking or loading one stops the title for a moment, between frames. The
+// frame gate is held open meanwhile: the GPU thread has to finish what the
+// title submitted and the emulated cores have to reach the end of their
+// timeslices, and the frontend calls no retro_run while it waits for us.
+
+static std::vector<uint8> s_savestate;
+static uint64_t s_savestate_run = ~0ull;
+
+static bool libretro_capture_state()
+{
+	s_savestate.clear();
+	s_savestate.shrink_to_fit();
+	s_savestate_run = ~0ull;
+	if (!s_game_loaded || !CafeSystem::IsTitleRunning())
+		return false;
+	std::string error;
+	libretro_frame_gate_hold_open(true);
+	const bool ok = CafeSaveState::Capture(s_savestate, error);
+	libretro_frame_gate_hold_open(false);
+	if (!ok)
+	{
+		libretro_show_message(RETRO_LOG_WARN, 4000, "Save state not taken: " + error);
+		s_savestate.clear();
+		return false;
+	}
+	s_savestate_run = s_retro_run_count;
+	return true;
+}
 
 RETRO_API size_t retro_serialize_size()
 {
-	return 0; // Save states not supported
+	if (s_savestate_run != s_retro_run_count || s_savestate.empty())
+	{
+		if (!libretro_capture_state())
+			return 0;
+	}
+	return s_savestate.size();
 }
 
 RETRO_API bool retro_serialize(void* data, size_t size)
 {
-	return false;
+	if (!data)
+		return false;
+	if (s_savestate_run != s_retro_run_count || s_savestate.empty())
+	{
+		if (!libretro_capture_state())
+			return false;
+	}
+	if (size < s_savestate.size())
+		return false;
+	memcpy(data, s_savestate.data(), s_savestate.size());
+	if (size > s_savestate.size())
+		memset((uint8*)data + s_savestate.size(), 0, size - s_savestate.size());
+	// the frontend has its own copy now
+	s_savestate.clear();
+	s_savestate.shrink_to_fit();
+	s_savestate_run = ~0ull;
+	return true;
 }
 
 RETRO_API bool retro_unserialize(const void* data, size_t size)
 {
-	return false;
+	if (!data || !s_game_loaded || !CafeSystem::IsTitleRunning())
+		return false;
+	s_savestate.clear();
+	s_savestate.shrink_to_fit();
+	s_savestate_run = ~0ull;
+	std::string error;
+	libretro_frame_gate_hold_open(true);
+	const bool ok = CafeSaveState::Restore((const uint8*)data, size, error);
+	libretro_frame_gate_hold_open(false);
+	if (!ok)
+		libretro_show_message(RETRO_LOG_WARN, 5000, "Save state not loaded: " + error);
+	return ok;
 }
 
 // ============================================================================

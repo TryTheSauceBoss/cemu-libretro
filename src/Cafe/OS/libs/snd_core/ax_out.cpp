@@ -549,6 +549,15 @@ namespace snd_core
 	// The last grant: what one retro_run hands over, 33 ms of audio at 30 fps
 	static std::atomic<int32_t> s_libretro_ax_last_grant{0};
 
+	void AXOut_SavestateResetAfterLoad()
+	{
+		std::unique_lock lock(g_audioMutex);
+		numQueuedFramesSndGeneric = 0;
+		numProcessedFrames = 0;
+		tempAudioBlockCounter = 0;
+		tempDRCAudioBlockCounter = 0;
+	}
+
 	void AXOut_LibretroGrantSamples(int32_t samples)
 	{
 		constexpr int32_t kCap = 15 * 800; // 250 ms

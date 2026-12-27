@@ -3,6 +3,8 @@
 #include "HW/Latte/Core/LattePM4.h"
 #include "OS/libs/coreinit/coreinit_Time.h"
 #include "Common/CafeStaticVar.h"
+#include <chrono>
+#include <thread>
 
 namespace TCL
 {
@@ -17,6 +19,27 @@ namespace TCL
 	};
 
 	CafeStaticVar<TCLStatePPC> s_tclStatePPC{s_rplData};
+
+	// save states: true once the GPU has retired everything submitted
+	bool IsGpuIdle()
+	{
+		if (!s_tclStatePPC.IsAllocated())
+			return true;
+		stdx::atomic_ref<uint64be> retireTimestamp(s_tclStatePPC->gpuRetireMarker);
+		return retireTimestamp.load() >= s_currentRetireMarker;
+	}
+
+	bool WaitForGPUIdle(uint32 timeoutMs)
+	{
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+		while (!IsGpuIdle())
+		{
+			if (std::chrono::steady_clock::now() >= deadline)
+				return false;
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		return true;
+	}
 
 	// called from GPU for timestamp EOP event
 	void TCLGPUNotifyNewRetirementTimestamp()

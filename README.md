@@ -124,7 +124,7 @@ Games boot and run on Vulkan and on OpenGL, with sound, controllers, both screen
 Known issues:
 
 - **Some games crash or misrender**, as in standalone Cemu, and some only in the core. Reports with `log.txt` and the RetroArch log are welcome on the issue tracker.
-- **No save states.** Cemu cannot serialize its state, so `retro_serialize_size` returns 0.
+- **Save states are experimental.** A state is the title's whole emulated memory, zstd-compressed (typically 100-300 MB), plus the host-side lists that go with it (alarms, AX voices, GPU registers, open files' positions). Taking or loading one pauses the game for a few seconds. Loading works best in the same session it was saved in: open files, loaded modules and the system heap are not part of a state, so a state loaded after the game was restarted can hang it. Rewind, run-ahead and netplay are not supported.
 - **The core stays loaded between games.** RetroArch unloads it, but the library itself stays in memory (on Linux on purpose, see `-z nodelete` below). Any state Cemu keeps for the whole process can leak from one game into the next. The known cases (DLC list, graphic pack module list, controller callbacks) are fixed.
 - **OpenGL on Wayland renders black.** Use Vulkan there; OpenGL works on X11 (GLX).
 

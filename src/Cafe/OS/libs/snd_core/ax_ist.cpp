@@ -1052,6 +1052,16 @@ namespace snd_core
 		OSSendMessage(__AXIstThreadMsgQueue.GetPtr(), msg, 0);
 	}
 
+	void AXIst_SavestateDrainFrames()
+	{
+		__OSLockScheduler();
+		coreinit::OSMessageQueue* queue = __AXIstThreadMsgQueue.GetPtr();
+		queue->usedCount = 0;
+		queue->firstIndex = 0;
+		__AXIstIsProcessingFrame.store(false);
+		__OSUnlockScheduler();
+	}
+
 	void AXIst_StopThread()
 	{
 		cemu_assert_debug(coreinit::OSIsThreadTerminated(AXIst_GetThread()) == false);

@@ -22,6 +22,10 @@ namespace TCL
 	bool TCLGPUReadRBWord(uint32& cmdWord);
 	void TCLGPUNotifyNewRetirementTimestamp();
 
+	// save states (Cafe/Savestate/SaveState.cpp)
+	bool IsGpuIdle();
+	bool WaitForGPUIdle(uint32 timeoutMs);
+
 	COSModule* GetModule();
 }
 ENABLE_BITMASK_OPERATORS(TCL::TCLSubmissionFlag);

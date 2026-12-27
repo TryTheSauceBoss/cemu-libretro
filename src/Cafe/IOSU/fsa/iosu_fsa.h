@@ -2,6 +2,10 @@
 #include <IOSU/iosu_ipc_common.h>
 #include "fsa_types.h"
 
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace iosu
 {
 	namespace fsa
@@ -212,6 +216,11 @@ namespace iosu
 		static_assert(sizeof(FSAShimBuffer) == 0x938); // exact size of this is not known
 
 		void Initialize();
+
+		// save states (Cafe/Savestate/SaveState.cpp)
+		bool SavestateWaitIdle(uint32 timeoutMs);
+		void SavestateCollectFilePositions(std::vector<std::pair<std::string, uint64>>& out);
+		void SavestateRestoreFilePositions(const std::vector<std::pair<std::string, uint64>>& positions);
 		void Shutdown();
 	} // namespace fsa
 } // namespace iosu

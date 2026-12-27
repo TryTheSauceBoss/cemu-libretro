@@ -4,6 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Save states (experimental), after afeimod/Cemu-AZ's: Save State and Load State in the Quick Menu work. A state holds all of the title's memory, compressed, so it is large (typically 100-300 MB) and taking or loading one pauses the game for a few seconds. Load a state in the same session it was saved in; one loaded after restarting the game may hang it. Open files get their position back on a load, never their content, so the game's own saves are not touched.
 - Fixes from other Cemu Android forks (Cidemu, Cemu Plus, HamzaDevz, Cemu-CRF, xerootg):
   - Alpha to mask is supported (GX2SetAlphaToMask), for foliage and fences drawn with it.
   - Color targets a pixel shader doesn't write are written with zero instead of keeping the last frame (Need for Speed: Most Wanted U's glowing foliage), and nothing is written to color while the game has color output turned off.

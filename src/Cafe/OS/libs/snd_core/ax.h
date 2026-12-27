@@ -399,4 +399,16 @@ namespace snd_core
 
 	COSModule* GetModuleSndCore1();
 	COSModule* GetModuleSndCore2();
+
+	// save states (Cafe/Savestate/SaveState.cpp). The voice lists and the AX
+	// callbacks are on the host, not in emulated memory. Format: u32 voice
+	// count (0: AX not initialized), u32 free count + u16 indices, per priority
+	// u32 count + u16 indices, u32 frame callback, the app frame callbacks and
+	// the final mix callbacks
+	void SavestateCaptureHostState(std::vector<uint8>& out);
+	bool SavestateRestoreHostState(const uint8*& p, const uint8* end);
+	// after a load: frame messages left in the AX thread's queue are dropped
+	// and the frame counters start over
+	void AXIst_SavestateDrainFrames();
+	void AXOut_SavestateResetAfterLoad();
 }

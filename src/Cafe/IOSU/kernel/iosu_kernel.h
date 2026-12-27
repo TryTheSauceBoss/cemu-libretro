@@ -12,6 +12,7 @@ namespace iosu
 		IOS_ERROR IOS_DestroyMessageQueue(IOSMsgQueueId msgQueueId);
 		IOS_ERROR IOS_SendMessage(IOSMsgQueueId msgQueueId, IOSMessage message, uint32 flags);
 		IOS_ERROR IOS_ReceiveMessage(IOSMsgQueueId msgQueueId, IOSMessage* messageOut, uint32 flags);
+		uint32 IOS_GetQueuedMessageCount(IOSMsgQueueId msgQueueId);
 
 		IOS_ERROR IOS_CreateTimer(uint32 startMicroseconds, uint32 repeatMicroseconds, uint32 queueId, uint32 message);
 		IOS_ERROR IOS_StopTimer(IOSTimerId timerId);

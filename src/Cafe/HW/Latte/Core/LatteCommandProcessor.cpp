@@ -6,6 +6,8 @@
 #include "Cafe/HW/Latte/Core/LatteShader.h"
 #include "Cafe/HW/Latte/Core/FetchShader.h"
 #include "Cafe/HW/Latte/Core/LatteAsyncCommands.h"
+#include <chrono>
+#include <thread>
 #include "Cafe/HW/Latte/Core/LattePerformanceMonitor.h"
 #include "Cafe/HW/Latte/Core/LatteIndices.h"
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
@@ -179,6 +181,15 @@ uint32 LatteCP_readU32Deprc()
 		for (sint32 busy = 0; busy < 80; busy++)
 		{
 			_mm_pause();
+		}
+		if (g_savestateFreezeGpuThread.load(std::memory_order_acquire))
+		{
+			// a save state is being taken or loaded: stand still, but keep
+			// taking async commands, which is how the save state asks for its
+			// GPU sync
+			LatteAsyncCommands_checkAndExecute();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			continue;
 		}
 		LatteThread_HandleOSScreen(); // check if new frame was presented via OSScreen API
 

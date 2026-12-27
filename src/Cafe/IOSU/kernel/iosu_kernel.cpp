@@ -135,6 +135,16 @@ namespace iosu
 			return IOS_ERROR_OK;
 		}
 
+		// save states: messages waiting in a queue
+		uint32 IOS_GetQueuedMessageCount(IOSMsgQueueId msgQueueId)
+		{
+			std::unique_lock _l(sInternalMutex);
+			IOSMessageQueue* msgQueue = nullptr;
+			if (_IOS_GetMessageQueue(msgQueueId, msgQueue) != IOS_ERROR_OK)
+				return 0;
+			return msgQueue->numQueuedMessages;
+		}
+
 		IOS_ERROR IOS_ReceiveMessage(IOSMsgQueueId msgQueueId, IOSMessage* messageOut, uint32 flags)
 		{
 			std::unique_lock _l(sInternalMutex);

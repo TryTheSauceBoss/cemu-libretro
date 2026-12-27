@@ -43,6 +43,11 @@ namespace coreinit
 			return m_nextFire;
 		}
 
+		uint64 getPeriod() const
+		{
+			return m_period;
+		}
+
 		void triggerAlarm(uint64 currentTick)
 		{
 			m_callbackFunc(currentTick, m_context);
@@ -502,6 +507,60 @@ namespace coreinit
 				PPCCoreCallback(_swapEndianU32(alarm->handler), alarm, &(g_alarmThread.GetPtr()->context));
 			}
 		}
+	}
+
+	// Save states: the host alarm behind each armed OSAlarm is not in emulated
+	// memory. Format: u32 count, then per alarm u32 OSAlarm address, u64 next
+	// fire tick, u64 period
+	void SavestateCaptureAlarms(std::vector<uint8>& out)
+	{
+		auto appendU32 = [&out](uint32 v) { for (uint32 i = 0; i < 4; ++i) out.push_back((uint8)(v >> (i * 8))); };
+		auto appendU64 = [&out](uint64 v) { for (uint32 i = 0; i < 8; ++i) out.push_back((uint8)(v >> (i * 8))); };
+		__OSLockScheduler();
+		appendU32((uint32)g_activeAlarms.size());
+		for (auto& itr : g_activeAlarms)
+		{
+			appendU32(memory_getVirtualOffsetFromPointer(itr.first));
+			appendU64(itr.second->getFireTick());
+			appendU64(itr.second->getPeriod());
+		}
+		__OSUnlockScheduler();
+	}
+
+	bool SavestateRestoreAlarms(const uint8*& p, const uint8* end)
+	{
+		auto readU32 = [&p, end](uint32& v) -> bool { if ((size_t)(end - p) < 4) return false; v = 0; for (uint32 i = 0; i < 4; ++i) v |= (uint32)p[i] << (i * 8); p += 4; return true; };
+		auto readU64 = [&p, end](uint64& v) -> bool { if ((size_t)(end - p) < 8) return false; v = 0; for (uint32 i = 0; i < 8; ++i) v |= (uint64)p[i] << (i * 8); p += 8; return true; };
+		uint32 count = 0;
+		if (!readU32(count) || count > 4096 || (size_t)(end - p) < (size_t)count * 20)
+			return false;
+		__OSLockScheduler();
+		// the alarms armed now belong to the moment before the load
+		for (auto& itr : g_activeAlarms)
+			OSHostAlarmDestroy(itr.second);
+		g_activeAlarms.clear();
+		// The others are OSSleepTicks' and OSWaitEventWithTimeout's, owned by
+		// the fibers of threads that waited before the load. Those fibers are
+		// replaced (SavestateRebuildSchedulerAfterLoad) and the waits made
+		// again, so their alarms are dropped without being deleted: what they
+		// point to was on the old fibers' stacks
+		OSHostAlarm::Reset();
+		for (uint32 i = 0; i < count; ++i)
+		{
+			uint32 alarmAddr = 0;
+			uint64 nextFire = 0, period = 0;
+			readU32(alarmAddr);
+			readU64(nextFire);
+			readU64(period);
+			if (alarmAddr == 0 || !memory_isAddressRangeAccessible(alarmAddr, sizeof(OSAlarm_t)))
+				continue;
+			OSAlarm_t* alarm = (OSAlarm_t*)memory_getPointerFromVirtualOffset(alarmAddr);
+			if (!alarm->checkMagic())
+				continue;
+			g_activeAlarms[alarm] = OSHostAlarmCreate(nextFire, period, __OSHostAlarmTriggered, nullptr);
+		}
+		__OSUnlockScheduler();
+		return true;
 	}
 
 	void MapAlarmExports()

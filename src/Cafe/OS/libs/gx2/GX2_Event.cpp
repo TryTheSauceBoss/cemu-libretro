@@ -156,6 +156,13 @@ namespace GX2
 	CafeStaticVar<coreinit::OSSemaphore> s_eventCbQueueSemaphore{s_gx2StaticData};
 	ConcurrentQueue<GX2EventQueueEntry> s_eventCbQueue;
 
+	// save states: callbacks queued since the state was taken are not run
+	// after it is loaded
+	void ResetQueuedEventCallbacks()
+	{
+		s_eventCbQueue.clear();
+	}
+
 	void __GX2NotifyEvent(GX2CallbackEventType eventType)
 	{
 		if (!g_vsyncThreadQueue.IsAllocated())

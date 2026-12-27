@@ -24,6 +24,8 @@ add_library(CemuCafe
   Filesystem/WUHB/WUHBReader.cpp
   Filesystem/WUHB/WUHBReader.h
   GamePatch.cpp
+  Savestate/SaveState.cpp
+  Savestate/SaveState.h
   GamePatch.h
   GameProfile/GameProfile.cpp
   GameProfile/GameProfile.h

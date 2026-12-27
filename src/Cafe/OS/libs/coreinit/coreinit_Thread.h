@@ -520,6 +520,13 @@ namespace coreinit
 
 	bool __CemuIsMulticoreMode();
 
+	// save states (Cafe/Savestate/SaveState.cpp)
+	void SavestateSetSchedulerHold(bool hold);
+	void SavestateSuspendAllThreads();
+	void SavestateResumeAllThreads();
+	bool SavestateAllThreadsStored();
+	void SavestateRebuildSchedulerAfterLoad();
+
 	OSThread_t* OSGetDefaultThread(sint32 coreIndex);
 	void* OSGetDefaultThreadStack(sint32 coreIndex, uint32& size);
 

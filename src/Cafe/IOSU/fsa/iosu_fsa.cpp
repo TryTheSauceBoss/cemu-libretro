@@ -7,6 +7,9 @@
 
 #include "Cafe/OS/libs/coreinit/coreinit_FS.h"	 // get rid of this dependency, requires reworking some of the IPC stuff. See locations where we use coreinit::FSCmdBlockBody_t
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h" // also remove this dependency
+#include <atomic>
+#include <chrono>
+#include <thread>
 
 using namespace iosu::kernel;
 
@@ -15,6 +18,9 @@ namespace iosu
 	namespace fsa
 	{
 		IOSMsgQueueId sFSAIoMsgQueue;
+		// save states: a request is being handled (it copies data in and out
+		// of emulated memory)
+		std::atomic<bool> sIoRequestProcessing{ false };
 		constinit IOSUStaticData s_fsaStaticData;
 		CafeStaticVar<iosu::kernel::IOSMessage, 352> _m_sFSAIoMsgQueueMsgBuffer{s_fsaStaticData};
 		std::thread sFSAIoThread;
@@ -174,10 +180,11 @@ namespace iosu
 				bool isAllocated{false};
 				FSCVirtualFile* fscFile;
 				uint16 handleCheckValue;
+				std::string path; // file handles, for save states
 			};
 
 		public:
-			FSA_RESULT AllocateHandle(FSResHandle& handleOut, FSCVirtualFile* fscFile)
+			FSA_RESULT AllocateHandle(FSResHandle& handleOut, FSCVirtualFile* fscFile, const char* path = nullptr)
 			{
 				for (size_t i = 0; i < m_handleTable.size(); i++)
 				{
@@ -189,6 +196,7 @@ namespace iosu
 					it.handleCheckValue = checkValue;
 					it.fscFile = fscFile;
 					it.isAllocated = true;
+					it.path = path ? path : "";
 					uint32 handleVal = ((uint32)i << 16) | (uint32)checkValue;
 					handleOut = (FSResHandle)handleVal;
 					return FSA_RESULT::OK;
@@ -210,7 +218,37 @@ namespace iosu
 					return FSA_RESULT::INVALID_FILE_HANDLE;
 				it.fscFile = nullptr;
 				it.isAllocated = false;
+				it.path.clear();
 				return FSA_RESULT::OK;
+			}
+
+			// save states: where each open file is read or written next. Only
+			// the position is put back on a load, never the content - that
+			// would write the state's copy over the title's save files
+			void CollectFilePositions(std::vector<std::pair<std::string, uint64>>& out)
+			{
+				for (auto& it : m_handleTable)
+				{
+					if (it.isAllocated && it.fscFile && !it.path.empty() && it.fscFile->fscGetType() == FSC_TYPE_FILE)
+						out.emplace_back(it.path, it.fscFile->fscGetSeek());
+				}
+			}
+
+			void RestoreFilePositions(const std::vector<std::pair<std::string, uint64>>& positions)
+			{
+				for (auto& it : m_handleTable)
+				{
+					if (!it.isAllocated || !it.fscFile || it.path.empty() || it.fscFile->fscGetType() != FSC_TYPE_FILE)
+						continue;
+					for (const auto& [path, seek] : positions)
+					{
+						if (path == it.path)
+						{
+							it.fscFile->fscSetSeek(std::min<uint64>(seek, it.fscFile->fscQueryValueU64(FSC_QUERY_SIZE)));
+							break;
+						}
+					}
+				}
 			}
 
 			// Walk every live handle. Used by FlushQuota, which names a save
@@ -303,7 +341,7 @@ namespace iosu
 			if (isAppend)
 				fsc_setFileSeek(fscFile, fsc_getFileSize(fscFile));
 			FSResHandle fsFileHandle;
-			FSA_RESULT r = sFileHandleTable.AllocateHandle(fsFileHandle, fscFile);
+			FSA_RESULT r = sFileHandleTable.AllocateHandle(fsFileHandle, fscFile, path);
 			if (r != FSA_RESULT::OK)
 			{
 				cemuLog_log(LogType::Force, "Exceeded maximum number of FSA file handles");
@@ -875,10 +913,12 @@ namespace iosu
 			IOSMessage msg;
 			while (true)
 			{
+				sIoRequestProcessing.store(false, std::memory_order_release);
 				IOS_ERROR r = IOS_ReceiveMessage(sFSAIoMsgQueue, &msg, 0);
 				cemu_assert(!IOS_ResultIsError(r));
 				if (msg == 0)
 					return; // shutdown signaled
+				sIoRequestProcessing.store(true, std::memory_order_release);
 				IPCCommandBody* cmd = MEMPTR<IPCCommandBody>(msg).GetPtr();
 				uint32 clientHandle = (uint32)cmd->devHandle;
 				if (cmd->cmdId == IPCCommandId::IOS_OPEN)
@@ -923,6 +963,31 @@ namespace iosu
 					IOS_ResourceReply(cmd, IOS_ERROR_INVALID);
 				}
 			}
+		}
+
+		// save states: with every emulated thread suspended no request is
+		// added, so once the queue is empty and none is being handled, FSA
+		// touches no emulated memory until the threads run again
+		bool SavestateWaitIdle(uint32 timeoutMs)
+		{
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+			while (sIoRequestProcessing.load(std::memory_order_acquire) || IOS_GetQueuedMessageCount(sFSAIoMsgQueue) != 0)
+			{
+				if (std::chrono::steady_clock::now() >= deadline)
+					return false;
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			return true;
+		}
+
+		void SavestateCollectFilePositions(std::vector<std::pair<std::string, uint64>>& out)
+		{
+			sFileHandleTable.CollectFilePositions(out);
+		}
+
+		void SavestateRestoreFilePositions(const std::vector<std::pair<std::string, uint64>>& positions)
+		{
+			sFileHandleTable.RestoreFilePositions(positions);
 		}
 
 		void Initialize()

@@ -63,6 +63,10 @@ namespace coreinit
 
 	void alarm_update();
 
+	// save states (Cafe/Savestate/SaveState.cpp)
+	void SavestateCaptureAlarms(std::vector<uint8>& out);
+	bool SavestateRestoreAlarms(const uint8*& p, const uint8* end);
+
 	void MapAlarmExports();
 	void InitializeAlarm();
 }
