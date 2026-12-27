@@ -282,3 +282,19 @@ jobs:
             gh release edit amiibo-latest --notes "$notes"
           fi
           gh release upload amiibo-latest cemu_amiibo_libretro_android.so cemu_amiibo_libretro.info --clobber
+
+      # The save state test branch, at its own fixed link, so testers can try
+      # it without replacing the amiibo build. Goes away with the branch.
+      - name: "Publish to the savestates-test release"
+        if: matrix.abi == 'arm64-v8a' && github.ref == 'refs/heads/savestates'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short=${GITHUB_SHA::7}
+          notes="Android arm64-v8a test build of the savestates branch (experimental save states), commit $short. Replaced on every push."
+          if ! gh release view savestates-test >/dev/null 2>&1; then
+            gh release create savestates-test --target "$GITHUB_SHA" --prerelease --title "Cemu+Amiibo save states (test build)" --notes "$notes"
+          else
+            gh release edit savestates-test --notes "$notes"
+          fi
+          gh release upload savestates-test cemu_amiibo_libretro_android.so cemu_amiibo_libretro.info --clobber
