@@ -141,6 +141,12 @@ RendererShaderVk* rectsEmulationGS_generate(LatteDecompilerShader* vertexShader,
 
 	auto vkShader = new RendererShaderVk(RendererShader::ShaderType::kGeometry, 0, 0, false, false, gsSrc);
 	vkShader->PreponeCompilation(true);
+	if (vkShader->GetShaderModule() == VK_NULL_HANDLE)
+	{
+		cemuLog_log(LogType::Force, "Rectangle-emulation geometry shader compilation failed; refusing to create a pipeline with a null shader module");
+		delete vkShader;
+		return nullptr;
+	}
 	return vkShader;
 }
 
@@ -644,6 +650,11 @@ void PipelineCompiler::InitBlendState(const LatteContextRegister& latteRegister,
 	const Latte::LATTE_CB_COLOR_CONTROL& colorControlReg = latteRegister.CB_COLOR_CONTROL;
 	uint32 blendEnableMask = colorControlReg.get_BLEND_MASK();
 	uint32 renderTargetMask = latteRegister.CB_TARGET_MASK.get_MASK();
+	// color attachments the pixel shader neither exports nor writes with zero are not written
+	uint8 pixelOutputMask = pipelineInfo->pixelShader ? (pipelineInfo->pixelShader->pixelColorOutputMask | pipelineInfo->pixelShader->pixelColorZeroMask) : 0;
+	// with color output disabled only depth and stencil are written
+	if (colorControlReg.get_SPECIAL_OP() == Latte::LATTE_CB_COLOR_CONTROL::E_SPECIALOP::DISABLE)
+		pixelOutputMask = 0;
 
 	usesBlendConstants = false;
 
@@ -664,6 +675,8 @@ void PipelineCompiler::InitBlendState(const LatteContextRegister& latteRegister,
 		const auto& blendControlReg = latteRegister.CB_BLENDN_CONTROL[i];
 
 		entry.colorWriteMask = (renderTargetMask >> (i * 4)) & 0xF;
+		if ((pixelOutputMask & (1 << i)) == 0)
+			entry.colorWriteMask = 0;
 		entry.colorBlendOp = GetVkBlendOp(blendControlReg.get_COLOR_COMB_FCN());
 		entry.srcColorBlendFactor = GetVkBlendFactor(blendControlReg.get_COLOR_SRCBLEND());
 		entry.dstColorBlendFactor = GetVkBlendFactor(blendControlReg.get_COLOR_DSTBLEND());
@@ -970,13 +983,27 @@ bool PipelineCompiler::Compile(bool forceCompile, bool isRenderThread, bool show
 	}
 	else
 	{
-		// if some shader stages are not compiled yet, compile them now
+		// If some shader stages are not compiled yet, compile them now.
 		if (m_vkVertexShader && m_vkVertexShader->IsCompiled() == false)
 			m_vkVertexShader->PreponeCompilation(isRenderThread);
 		if (m_vkPixelShader && m_vkPixelShader->IsCompiled() == false)
 			m_vkPixelShader->PreponeCompilation(isRenderThread);
 		if (m_vkGeometryShader && m_vkGeometryShader->IsCompiled() == false)
 			m_vkGeometryShader->PreponeCompilation(isRenderThread);
+	}
+
+	// A completed compilation can still have failed. Do not pass null shader
+	// modules to vkCreateGraphicsPipelines.
+	if ((m_vkVertexShader && m_vkVertexShader->IsCompiled() && m_vkVertexShader->GetShaderModule() == VK_NULL_HANDLE) ||
+		(m_vkPixelShader && m_vkPixelShader->IsCompiled() && m_vkPixelShader->GetShaderModule() == VK_NULL_HANDLE) ||
+		(m_vkGeometryShader && m_vkGeometryShader->IsCompiled() && m_vkGeometryShader->GetShaderModule() == VK_NULL_HANDLE))
+	{
+		cemuLog_log(LogType::Force,
+			"Graphics pipeline skipped because one or more completed shader compilations produced no Vulkan module (VS={}, PS={}, GS={})",
+			m_vkVertexShader ? (m_vkVertexShader->GetShaderModule() != VK_NULL_HANDLE) : true,
+			m_vkPixelShader ? (m_vkPixelShader->GetShaderModule() != VK_NULL_HANDLE) : true,
+			m_vkGeometryShader ? (m_vkGeometryShader->GetShaderModule() != VK_NULL_HANDLE) : true);
+		return true;
 	}
 
 	if (shaderStages.empty())
